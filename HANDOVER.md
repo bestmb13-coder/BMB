@@ -12,6 +12,7 @@ No passwords or secret keys are included. Those stay in your own accounts.
 | Client registration form | Personal invite link; 5 photos, ID, 4 required consents | `register.html` (opened from the link you send) |
 | Pay by card page | Clients pay their membership balance by Visa, Mastercard, debit card, Apple Pay or Google Pay (Stripe); payment and receipt are recorded in the dashboard automatically | `pay.html` → https://bestmarriagebureau.ca/pay.html |
 | Privacy policy | Public page linked from the form | `privacy.html` → https://bestmb13-coder.github.io/BMB/privacy.html |
+| Post videos | Upload a video once and post it to Facebook, Instagram, YouTube and TikTok, now or scheduled. Setup: `SOCIAL-SETUP.md` | `social.js` + Edge Function "social" (`supabase/functions/social/index.ts`) |
 | Server function | Saves registrations, consent records, AI checks, AI matching, email alerts | `supabase/functions/bmb/index.ts` (Supabase Edge Function "bmb") |
 | Database | All tables, security rules, staff actions, daily jobs | `supabase/schema.sql` (Supabase project in region ca-central-1, Canada) |
 
@@ -27,7 +28,7 @@ No passwords or secret keys are included. Those stay in your own accounts.
 
 Supabase project ref: `hcthxebvafsrpebbsmvw`
 
-Secrets saved in Supabase (Edge Functions → Secrets): `ANTHROPIC_API_KEY`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY`. The values exist only there.
+Secrets saved in Supabase (Edge Functions → Secrets): `ANTHROPIC_API_KEY`, `RESEND_API_KEY`, `STRIPE_SECRET_KEY` (card payments). For Post videos: `META_APP_ID`, `META_APP_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET` (see `SOCIAL-SETUP.md`). The values exist only there.
 
 ## Daily automation (Toronto time, about 5–6 am)
 
@@ -43,7 +44,7 @@ Secrets saved in Supabase (Edge Functions → Secrets): `ANTHROPIC_API_KEY`, `RE
 Use this only if you ever need to move to a new Supabase project or GitHub account.
 
 1. **Database:** create a new Supabase project (Canada region). Open **SQL Editor**, paste all of `supabase/schema.sql`, replace `YOUR-PROJECT-REF` (2 places near the end) with the new project's ref, and click **Run**.
-2. **Server function:** in Supabase go to **Edge Functions → Deploy a new function → Via editor**. Name it `bmb`, paste `supabase/functions/bmb/index.ts`, and turn **Verify JWT off**. Deploy.
+2. **Server function:** in Supabase go to **Edge Functions → Deploy a new function → Via editor**. Name it `bmb`, paste `supabase/functions/bmb/index.ts`, and turn **Verify JWT off**. Deploy. Do the same for a second function named `social` with `supabase/functions/social/index.ts`.
 3. **Secrets:** in **Edge Functions → Secrets**, add `ANTHROPIC_API_KEY`, `RESEND_API_KEY` and `STRIPE_SECRET_KEY`. The Stripe webhook is created automatically the first time a card payment link is made.
 4. **Website:** in `admin.html` (line 120) and `register.html` (line 63), replace the Supabase address and the `sb_publishable_…` key with the new project's (Settings → API Keys). Upload the files to a GitHub repository and turn on **Settings → Pages → Deploy from branch: main**.
 5. **Sign-in settings:** in Supabase **Authentication → URL Configuration**, set the Site URL and add the dashboard address as a Redirect URL. In **Authentication → Sign In / Providers**, turn off "Allow new users to sign up". Then **Authentication → Users → Invite user** with bestmb13@gmail.com.
