@@ -1,0 +1,65 @@
+# Best Marriage Bureau software: complete handover
+
+Everything needed to run, move or rebuild the BMB software. Last updated December 14, 2026.
+
+No passwords or secret keys are included. Those stay in your own accounts.
+
+## What the software is
+
+| Part | What it does | Where it lives |
+|---|---|---|
+| Staff dashboard | Clients, payments, receipts, ID checks, AI biodata, matching, reminders, consent records | `admin.html` → https://bestmb13-coder.github.io/BMB/admin.html |
+| Client registration form | Personal invite link; 5 photos, ID, 4 required consents | `register.html` (opened from the link you send) |
+| Privacy policy | Public page linked from the form | `privacy.html` → https://bestmb13-coder.github.io/BMB/privacy.html |
+| Server function | Saves registrations, consent records, AI checks, AI matching, email alerts | `supabase/functions/bmb/index.ts` (Supabase Edge Function "bmb") |
+| Database | All tables, security rules, staff actions, daily jobs | `supabase/schema.sql` (Supabase project in region ca-central-1, Canada) |
+
+## Your accounts (all in your name: bestmb13@gmail.com / bestmb13-coder)
+
+| Service | What it holds | Link |
+|---|---|---|
+| GitHub | This code and the website | https://github.com/bestmb13-coder/BMB |
+| Supabase | Database, photos, IDs, server function, secrets | https://supabase.com/dashboard/project/hcthxebvafsrpebbsmvw |
+| Anthropic | AI key (biodata, image checks, matching) | https://console.anthropic.com |
+| Resend | Email alerts for new registrations | https://resend.com |
+
+Supabase project ref: `hcthxebvafsrpebbsmvw`
+
+Secrets saved in Supabase (Edge Functions → Secrets): `ANTHROPIC_API_KEY`, `RESEND_API_KEY`. The values exist only there.
+
+## Daily automation (Toronto time, about 5–6 am)
+
+| Job | What it does |
+|---|---|
+| bmb-daily-matches | Recalculates match suggestions |
+| bmb-daily-reminders | Queues payment and membership reminders |
+| bmb-daily-send-reminders | Emails queued reminders (needs a verified email domain, otherwise they wait on the dashboard for WhatsApp) |
+| bmb-daily-ai-matching | AI rates new or changed match suggestions |
+
+## How to rebuild everything from this package
+
+Use this only if you ever need to move to a new Supabase project or GitHub account.
+
+1. **Database:** create a new Supabase project (Canada region). Open **SQL Editor**, paste all of `supabase/schema.sql`, replace `YOUR-PROJECT-REF` (2 places near the end) with the new project's ref, and click **Run**.
+2. **Server function:** in Supabase go to **Edge Functions → Deploy a new function → Via editor**. Name it `bmb`, paste `supabase/functions/bmb/index.ts`, and turn **Verify JWT off**. Deploy.
+3. **Secrets:** in **Edge Functions → Secrets**, add `ANTHROPIC_API_KEY` and `RESEND_API_KEY`.
+4. **Website:** in `admin.html` (line 120) and `register.html` (line 63), replace the Supabase address and the `sb_publishable_…` key with the new project's (Settings → API Keys). Upload the files to a GitHub repository and turn on **Settings → Pages → Deploy from branch: main**.
+5. **Sign-in settings:** in Supabase **Authentication → URL Configuration**, set the Site URL and add the dashboard address as a Redirect URL. In **Authentication → Sign In / Providers**, turn off "Allow new users to sign up". Then **Authentication → Users → Invite user** with bestmb13@gmail.com.
+
+## Keeping your data safe
+
+- Upgrade Supabase to **Pro** for daily backups (the free plan has none and pauses after 7 days without use): https://supabase.com/dashboard/org/kxvtjqelwuzlwkmmucga/billing
+- Client data is **not** in this package on purpose. It contains private information and lives only in your Supabase database.
+- Consent records (table `consent_records`) are permanent and cannot be edited or deleted.
+
+## Files in this package
+
+```
+admin.html                      staff dashboard
+register.html                   client registration form
+privacy.html                    privacy policy
+index.html                      redirects to the dashboard
+supabase/schema.sql             full database setup
+supabase/functions/bmb/index.ts server function
+HANDOVER.md                     this guide
+```

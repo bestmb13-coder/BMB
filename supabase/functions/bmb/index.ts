@@ -1,0 +1,353 @@
+// Best Marriage Bureau — server function (registration, AI assistance, reminders)
+// Deploy as an Edge Function named "bmb" with "Verify JWT" turned OFF (it does its own sign-in checks).
+// Secrets it reads: ANTHROPIC_API_KEY (AI), RESEND_API_KEY (email alerts),
+// optional RESEND_FROM (sender on a verified domain, needed for emailing clients), NOTIFY_EMAIL, AI_MODEL.
+import { createClient } from "npm:@supabase/supabase-js@2.49.4";
+import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1/base64";
+
+const SB_URL = Deno.env.get("SUPABASE_URL")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ??
+  JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}").default;
+const db = createClient(SB_URL, SERVICE_KEY, { auth: { persistSession: false } });
+const BUCKET = "client-files";
+const PHOTOS_REQUIRED = 5;
+const ID_TYPES = ["Driver’s licence", "Passport", "Other government photo ID"];
+const PREFS = ["pAgeMin", "pAgeMax", "pMarital", "pImm", "pEdu", "pIncome", "pReligion", "pCommunity", "pLocation", "pOther"];
+const PROFILE = ["height", "marital", "children", "city", "address", "imm", "arrived", "origin", "hometown", "edu", "field", "school",
+  "studying", "job", "employer", "jobtype", "income", "home", "vehicle", "propCa", "propAbroad", "father", "mother", "siblings",
+  "familyIn", "familyType", "religion", "community", "language", "diet", "drink", "smoke"];
+const DASHBOARD_URL = "https://bestmb13-coder.github.io/BMB/admin.html";
+
+// Exact wording the client agrees to on register.html. Update together with the form.
+const POLICY_VERSION = "BMB-privacy-2026-12-14";
+const POLICY_URL = "https://bestmb13-coder.github.io/BMB/privacy.html";
+const CONSENT_TEXT = {
+  id_consent: "I consent to Best Marriage Bureau storing this ID image privately to verify my identity. I understand an automated AI service screens my photos and ID image for quality, and helps staff suggest matches by comparing my profile and requirements with other clients’ (without my name, contact details or ID). Bureau staff make all decisions.",
+  data_consent: "I am 18 or older. I consent to Best Marriage Bureau collecting and storing the information and photos I provide, for matchmaking and to contact me about my membership, as described in the Privacy Policy, which I have read.",
+  share_consent: "I authorize Best Marriage Bureau to share my profile photos and biodata (first name, age and the details above, but never my ID, address or contact details) with selected prospective matches and their families, for matchmaking only. I may withdraw this permission for future sharing at any time by contacting the bureau; copies already shared may not be recoverable.",
+  service_notice: "Best Marriage Bureau provides matchmaking and introduction services during the agreed membership period. Fees are for these services, not for a guaranteed match, engagement or marriage. We work hard for every client but cannot guarantee compatibility or a particular outcome. Please give accurate information and independently get to know any prospective partner before making decisions. Fees, payment, cancellation and refund terms are set out in the written service agreement you will receive, and nothing limits your rights under Ontario law.",
+  service_notice_ack: "I have read this notice. I understand this registration is not a payment or a service contract.",
+};
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
+class UserError extends Error {}
+class AiOff extends Error {}
+
+// ---------- helpers ----------
+const str = (v: unknown, max = 2000) => (typeof v === "string" ? v.trim().slice(0, max) : typeof v === "number" ? String(v) : "");
+function jpeg(dataUrl: unknown, maxBytes: number): Uint8Array {
+  if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/jpeg;base64,")) throw new UserError("Photos must be JPEG images");
+  const bytes = decodeBase64(dataUrl.slice(23));
+  if (bytes.length > maxBytes) throw new UserError("An image is too large");
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) throw new UserError("An image could not be read");
+  return bytes;
+}
+function ageOn(dob: string) {
+  const d = new Date(dob + "T00:00:00Z"), n = new Date();
+  let a = n.getUTCFullYear() - d.getUTCFullYear();
+  if (n.getUTCMonth() < d.getUTCMonth() || (n.getUTCMonth() === d.getUTCMonth() && n.getUTCDate() < d.getUTCDate())) a--;
+  return a;
+}
+async function staffEmail(req: Request): Promise<string> {
+  const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!jwt) throw new UserError("Sign in required");
+  const { data, error } = await db.auth.getUser(jwt);
+  if (error || !data.user?.email || !data.user.email_confirmed_at) throw new UserError("Sign in required");
+  const email = data.user.email.toLowerCase();
+  const { data: s } = await db.from("staff").select("email").eq("email", email).maybeSingle();
+  if (!s) throw new UserError("Staff only");
+  return email;
+}
+async function staffOrCron(req: Request) {
+  const { data: secret } = await db.rpc("bmb_cron_secret");
+  const given = req.headers.get("x-bmb-cron") ?? "";
+  if (!secret || given !== secret) await staffEmail(req);
+}
+
+// ---------- AI (Anthropic Claude) ----------
+const aiEnabled = () => !!Deno.env.get("ANTHROPIC_API_KEY");
+async function claude(content: unknown[], maxTokens = 900): Promise<string> {
+  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!key) throw new AiOff();
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: Deno.env.get("AI_MODEL") || "claude-haiku-5-5", max_tokens: maxTokens, messages: [{ role: "user", content }] }),
+  });
+  if (!r.ok) throw new Error("AI service error " + r.status + ": " + (await r.text()).slice(0, 300));
+  const j = await r.json();
+  return (j.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("").trim();
+}
+function parseJson(t: string) {
+  const m = t.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error("AI returned no result");
+  return JSON.parse(m[0]);
+}
+
+async function aiCheck(memberId: string) {
+  const { data: m } = await db.from("members").select("first_name,last_name,id_type").eq("id", memberId).single();
+  const { data: files } = await db.from("member_files").select("kind,position,path").eq("member_id", memberId).order("kind").order("position");
+  if (!m || !files?.length) throw new UserError("No files to check");
+  const content: unknown[] = [{
+    type: "text",
+    text: `You help staff at a matchmaking bureau check the QUALITY of uploaded images before a human reviews them.
+Registered name: "${m.first_name} ${m.last_name ?? ""}". Stated ID type: "${m.id_type ?? "unknown"}".
+Rules: Do NOT identify who the person is, do NOT compare faces between images, do NOT estimate age, ethnicity, religion, health or attractiveness, and do NOT judge suitability for marriage. Only check image quality and document readability. A human makes every decision.
+For each PROFILE PHOTO report: clear (in focus, adequately lit), one_person_face_visible, appropriate (decent attire, no explicit/offensive content), issue (short text or "").
+For the ID IMAGE report: looks_like_government_photo_id, matches_stated_type, readable, name_on_id (as printed, or "" if unreadable), name_matches_registration ("yes","no","unclear"), photo_on_id_visible, possible_problems (e.g. screenshot, cropped, glare, expired date visible, signs of editing — or "").
+Reply with JSON only: {"photos":[{"n":1,"clear":true,"one_person_face_visible":true,"appropriate":true,"issue":""}],"id":{...},"summary":"one or two sentences for staff","needs_attention":true|false}`,
+  }];
+  let n = 0;
+  for (const f of files) {
+    const { data: blob, error } = await db.storage.from(BUCKET).download(f.path);
+    if (error || !blob) continue;
+    content.push({ type: "text", text: f.kind === "id" ? "ID IMAGE:" : `PROFILE PHOTO ${++n}:` });
+    content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: encodeBase64(new Uint8Array(await blob.arrayBuffer())) } });
+  }
+  const result = parseJson(await claude(content, 1200));
+  await db.from("members").update({ ai_check: result, ai_check_at: new Date().toISOString() }).eq("id", memberId);
+  return result;
+}
+
+async function aiBiodata(memberId: string) {
+  const { data: m } = await db.from("members").select("first_name,gender,dob,profile,prefs").eq("id", memberId).single();
+  if (!m) throw new UserError("Client not found");
+  const p = { ...(m.profile ?? {}) } as Record<string, unknown>;
+  delete p.address; // never shared in biodata
+  const facts = { first_name: m.first_name, gender: m.gender, age: m.dob ? ageOn(m.dob) : null, ...p, partner_preferences: m.prefs };
+  const text = await claude([{
+    type: "text",
+    text: `Write a matrimonial biodata for Best Marriage Bureau using ONLY these facts (JSON): ${JSON.stringify(facts)}
+Rules: warm, respectful, factual; 150–220 words; first name only; no phone, email, address or last name; do not invent hobbies, personality traits, appearance or values that are not in the facts; omit empty fields; use short headings (About, Education & career, Family, Lifestyle, Looking for); plain text, no markdown symbols. End with: "Contact Best Marriage Bureau: 705-805-8181 · bestmb13@gmail.com".`,
+  }], 700);
+  await db.from("members").update({ ai_biodata: text, ai_biodata_at: new Date().toISOString() }).eq("id", memberId);
+  return text;
+}
+
+async function aiExplain(memberId: string, otherId: string) {
+  const { data: s } = await db.from("match_suggestions").select("score,reasons").eq("member_id", memberId).eq("other_id", otherId).single();
+  if (!s) throw new UserError("Run match suggestions first");
+  return await claude([{
+    type: "text",
+    text: `Explain to matchmaking staff, in 3–4 plain sentences, this two-way preference check between client A and candidate B (no names are given). Score ${s.score}% of weighted preferences met. Checks of B against A's wishes and A against B's wishes: ${JSON.stringify(s.reasons)}.
+Do not predict marriage success, personality or compatibility beyond these listed preferences. Point out unmet or missing items to discuss with the families, and recommend human judgement.`,
+  }], 350);
+}
+
+// ---------- AI matching (reads each pair's full stated requirements) ----------
+function matchCard(m: Record<string, unknown>) {
+  const p = { ...((m.profile as Record<string, unknown>) ?? {}) };
+  delete p.address; // never sent
+  return { gender: m.gender, age: m.dob ? ageOn(m.dob as string) : null, ...p, requirements: m.prefs ?? {} };
+}
+function isEligible(m: Record<string, unknown>) {
+  const t = new Date().toISOString().slice(0, 10);
+  return m.status === "Active" && m.id_status === "Verified" && m.share_consent === true && !!m.gender &&
+    !!m.plan_start && (m.plan_start as string) <= t && !!m.plan_expiry && (m.plan_expiry as string) >= t;
+}
+async function aiMatchMember(memberId: string, limit = 8): Promise<number> {
+  const { data: me } = await db.from("members").select("id,status,id_status,share_consent,gender,dob,profile,prefs,plan_start,plan_expiry").eq("id", memberId).single();
+  if (!me || !isEligible(me)) throw new UserError("This client is not in matching yet (needs Active status, verified ID, sharing consent and a current plan)");
+  const { data: sugg } = await db.from("match_suggestions").select("other_id,score").eq("member_id", memberId).neq("status", "Dismissed").order("score", { ascending: false }).limit(limit);
+  if (!sugg?.length) return 0;
+  const { data: others } = await db.from("members").select("id,status,id_status,share_consent,gender,dob,profile,prefs,plan_start,plan_expiry").in("id", sugg.map((s) => s.other_id));
+  const cands = (others ?? []).filter(isEligible);
+  if (!cands.length) return 0;
+  const labelled = cands.map((o, i) => ({ label: "C" + (i + 1), ...matchCard(o) }));
+  const text = await claude([{
+    type: "text",
+    text: `You help staff at Best Marriage Bureau, a matrimonial agency, shortlist introductions. Profiles are anonymous; contact details are never included.
+CLIENT: ${JSON.stringify(matchCard(me))}
+CANDIDATES: ${JSON.stringify(labelled)}
+For EACH candidate, rate from 0 to 100 how well the pair meets BOTH people's stated requirements: the client's requirements against the candidate's profile AND the candidate's requirements against the client's profile. Consider every stated requirement, including free-text ones (community, location, diet, lifestyle, "other expectations") and how strictly they are worded. Treat a requirement as unmet only when the profile clearly conflicts; when information is missing, say so in concerns and do not score it as met.
+Rules: use only the information given; never invent traits; do not judge looks, personality or attractiveness; do not infer anything about caste, ethnicity or religion beyond what is written; do not predict marriage success. Staff make the decision.
+Reply with JSON only: {"results":[{"label":"C1","fit":0,"summary":"one plain sentence on the strongest reasons","concerns":"unmet or missing requirements to discuss with the families, or empty"}]}`,
+  }], 1500);
+  const out = parseJson(text).results ?? [];
+  const now = new Date().toISOString();
+  let n = 0;
+  for (const r of out) {
+    const i = Number(String(r.label ?? "").replace(/\D/g, "")) - 1, o = cands[i];
+    const fit = Math.round(Number(r.fit));
+    if (!o || !(fit >= 0 && fit <= 100)) continue;
+    const row = { ai_score: fit, ai_summary: str(r.summary, 400), ai_concerns: str(r.concerns, 600), ai_at: now };
+    // the rating is mutual, so it is stored on both directions of the pair
+    await db.from("match_suggestions").update(row).eq("member_id", memberId).eq("other_id", o.id);
+    await db.from("match_suggestions").update(row).eq("member_id", o.id).eq("other_id", memberId);
+    n++;
+  }
+  return n;
+}
+async function aiMatchAll() {
+  const { data: ms } = await db.from("members").select("id,updated_at,status,id_status,share_consent,gender,plan_start,plan_expiry");
+  const elig = (ms ?? []).filter(isEligible);
+  const updated = new Map(elig.map((m) => [m.id, m.updated_at as string]));
+  const { data: sugg } = await db.from("match_suggestions").select("member_id,other_id,ai_at").neq("status", "Dismissed");
+  // a client needs AI review when any suggestion has no AI rating or either profile changed since
+  const need = new Set<string>();
+  for (const s of sugg ?? []) {
+    if (!updated.has(s.member_id) || !updated.has(s.other_id)) continue;
+    if (!s.ai_at || s.ai_at < updated.get(s.member_id)! || s.ai_at < updated.get(s.other_id)!) need.add(s.member_id);
+  }
+  let pairs = 0, clients = 0;
+  for (const id of [...need].slice(0, 40)) {
+    try { pairs += await aiMatchMember(id); clients++; } catch (e) { console.error("ai match", id, e); }
+  }
+  console.log(`AI matching: ${clients} clients, ${pairs} pairs rated`);
+  return { clients, pairs };
+}
+
+// ---------- email via Resend ----------
+// tolerate stray spaces, quotes or a "Bearer " prefix pasted with the key
+const resendKey = () => (Deno.env.get("RESEND_API_KEY") ?? "").trim().replace(/^bearer\s+/i, "").replace(/^["'`]+|["'`]+$/g, "").trim();
+async function sendReminders() {
+  const key = resendKey(), from = Deno.env.get("RESEND_FROM");
+  if (!key || !from) return { sent: 0, emailEnabled: false };
+  const { data: rows } = await db.from("reminders").select("id,subject,message,members(email)").eq("status", "Queued").limit(50);
+  let sent = 0;
+  for (const r of rows ?? []) {
+    // deno-lint-ignore no-explicit-any
+    const to = (r as any).members?.email;
+    if (!to) continue; // stays queued for staff to send by WhatsApp/phone
+    const resp = await fetch("https://api.resend.com/emails", {
+      method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to: [to], subject: r.subject, text: r.message }),
+    });
+    if (resp.ok) { sent++; await db.from("reminders").update({ status: "Sent", channel: "email", sent_at: new Date().toISOString() }).eq("id", r.id); }
+    else await db.from("reminders").update({ status: "Failed", channel: "email", error: (await resp.text()).slice(0, 300) }).eq("id", r.id);
+  }
+  return { sent, emailEnabled: true };
+}
+
+// ---------- new-registration alert to the bureau ----------
+const notifyEnabled = () => !!resendKey();
+async function notifyNewRegistration(memberNo: string, first: string, last: string, phone: string, idType: string): Promise<{ ok: boolean; status?: number; error?: string }> {
+  const key = resendKey();
+  if (!key) return { ok: false, error: "RESEND_API_KEY not set" };
+  const to = Deno.env.get("NOTIFY_EMAIL") || "bestmb13@gmail.com";
+  // onboarding@resend.dev can send to the Resend account's own email without a verified domain
+  const from = Deno.env.get("RESEND_FROM") || "Best Marriage Bureau <onboarding@resend.dev>";
+  const when = new Date().toLocaleString("en-CA", { timeZone: "America/Toronto", dateStyle: "medium", timeStyle: "short" });
+  const text = `New client registration\n\nClient number: ${memberNo}\nName: ${first} ${last}\nPhone: ${phone}\nID type: ${idType} (pending verification)\nReceived: ${when}\nSigned consent and privacy policy: saved\n\nOpen the dashboard to review their profile, photos and ID:\n${DASHBOARD_URL}`;
+  const r = await fetch("https://api.resend.com/emails", {
+    method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from, to: [to], subject: `New registration: ${memberNo} ${first} ${last}`, text }),
+  });
+  if (!r.ok) { const err = (await r.text()).slice(0, 300); console.error("notify email", r.status, err); return { ok: false, status: r.status, error: err }; }
+  return { ok: true };
+}
+
+// ---------- registration ----------
+async function validInvite(token: unknown) {
+  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{20,40}$/.test(token)) return null;
+  const { data } = await db.from("invites").select("token,for_name,phone,email,used_at,expires_at").eq("token", token).maybeSingle();
+  if (!data || data.used_at || new Date(data.expires_at) < new Date()) return null;
+  return data;
+}
+
+async function register(body: Record<string, unknown>, req: Request) {
+  const invite = await validInvite(body.token);
+  if (!invite) throw new UserError("This registration link is invalid, expired or already used. Please contact the bureau for a new link.");
+  const d = (body.data ?? {}) as Record<string, unknown>;
+  for (const k of ["first", "last", "phone", "dob", "gender"]) if (!str(d[k])) throw new UserError("Please complete all required fields");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(str(d.dob))) throw new UserError("Enter a valid date of birth");
+  const age = ageOn(str(d.dob));
+  if (age < 18 || age > 100) throw new UserError("Applicants must be adults with a valid date of birth");
+  if (!["Male", "Female"].includes(str(d.gender))) throw new UserError("Choose gender");
+  for (const k of ["termsAccepted", "consent", "idConsent", "shareConsent"]) if (body[k] !== true) throw new UserError("All consents are required");
+  if (!ID_TYPES.includes(str(body.idType))) throw new UserError("Select the ID type");
+  const photos = Array.isArray(body.photos) ? body.photos : [];
+  if (photos.length !== PHOTOS_REQUIRED) throw new UserError(`Please upload exactly ${PHOTOS_REQUIRED} photos`);
+  const photoBytes = photos.map((p) => jpeg(p, 1_200_000));
+  const idBytes = jpeg(body.idPhoto, 2_600_000);
+
+  const profile: Record<string, unknown> = {}, prefs: Record<string, unknown> = {};
+  for (const k of PROFILE) if (str(d[k])) profile[k] = str(d[k]);
+  for (const k of PREFS) {
+    if (Array.isArray(d[k])) prefs[k] = (d[k] as unknown[]).filter((x) => typeof x === "string").map((x) => str(x, 100)).slice(0, 20);
+    else if (str(d[k])) prefs[k] = str(d[k]);
+  }
+  const now = new Date().toISOString();
+  const { data: m, error } = await db.from("members").insert({
+    first_name: str(d.first, 100), last_name: str(d.last, 100), gender: str(d.gender), dob: str(d.dob),
+    phone: str(d.phone, 40), email: str(d.email, 200) || null, profile, prefs, source: "Online form (invite link)",
+    id_type: str(body.idType), id_status: "Pending", share_consent: true, status: "New",
+    consent: { terms_at: now, terms_version: "BMB-notice-v3", data_at: now, id_at: now, id_method: "Online form",
+      share_at: now, share_method: "Online form", share_version: "BMB-photo-v2", ai_processing_notice: true, privacy_policy: POLICY_VERSION },
+  }).select("id,member_no").single();
+  if (error || !m) throw new Error("Could not save registration: " + error?.message);
+  try {
+    const up = async (path: string, bytes: Uint8Array, kind: string, position: number) => {
+      const { error: e } = await db.storage.from(BUCKET).upload(path, bytes, { contentType: "image/jpeg", upsert: false });
+      if (e) throw e;
+      await db.from("member_files").insert({ member_id: m.id, kind, position, path });
+    };
+    await up(`${m.id}/id-${crypto.randomUUID()}.jpg`, idBytes, "id", 1);
+    for (let i = 0; i < photoBytes.length; i++) await up(`${m.id}/photo-${i + 1}-${crypto.randomUUID()}.jpg`, photoBytes[i], "photo", i + 1);
+  } catch (e) {
+    await db.from("members").delete().eq("id", m.id); // roll back the half-saved record
+    throw new Error("Could not store images: " + (e as Error).message);
+  }
+  // permanent, unchangeable proof of what the client agreed to (kept even if the client file is later deleted)
+  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || req.headers.get("cf-connecting-ip") || null;
+  const { error: ce } = await db.from("consent_records").insert({
+    signed_at: now, member_id: m.id, member_no: m.member_no, full_name: `${str(d.first, 100)} ${str(d.last, 100)}`.trim(),
+    dob: str(d.dob), phone: str(d.phone, 40), email: str(d.email, 200) || null, method: "Online registration form (personal invite link)",
+    ip, user_agent: str(req.headers.get("user-agent") ?? "", 400) || null, policy_version: POLICY_VERSION, policy_url: POLICY_URL,
+    consents: Object.fromEntries(Object.entries(CONSENT_TEXT).map(([k, t]) => [k, { agreed: true, text: t }])),
+  });
+  if (ce) console.error("consent record", ce.message);
+  await db.from("invites").update({ used_at: now, member_id: m.id }).eq("token", invite.token);
+  await db.from("notes").insert({ member_id: m.id, body: "Registered online through invite link", created_by: "system" });
+  await db.from("audit_log").insert({ actor: "client", action: "register", member_id: m.id });
+  // @ts-ignore EdgeRuntime is provided by Supabase
+  EdgeRuntime.waitUntil(notifyNewRegistration(m.member_no, str(d.first, 100), str(d.last, 100), str(d.phone, 40), str(body.idType)).catch((e) => console.error("notify", e)));
+  if (aiEnabled()) {
+    // @ts-ignore EdgeRuntime is provided by Supabase
+    EdgeRuntime.waitUntil(aiCheck(m.id).catch((e) => console.error("ai check", e)));
+  }
+  return { memberNo: m.member_no };
+}
+
+// ---------- router ----------
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  if (req.method !== "POST") return json({ error: "Not found" }, 404);
+  try {
+    if (Number(req.headers.get("content-length") ?? 0) > 12_000_000) throw new UserError("Upload too large");
+    const body = await req.json();
+    switch (body.action) {
+      case "invite": {
+        const inv = await validInvite(body.token);
+        return json(inv ? { ok: true, name: inv.for_name ?? "", phone: inv.phone ?? "", email: inv.email ?? "" } : { ok: false });
+      }
+      case "register": return json(await register(body, req), 201);
+      case "send_reminders": return json(await sendReminders());
+      case "ai_match_all": {
+        await staffOrCron(req); // staff may also start a full run
+        if (!aiEnabled()) return json({ started: false, ai: false });
+        // @ts-ignore EdgeRuntime is provided by Supabase
+        EdgeRuntime.waitUntil(aiMatchAll().catch((e) => console.error("ai_match_all", e)));
+        return json({ started: true });
+      }
+      case "ai_match": await staffEmail(req); return json({ rated: await aiMatchMember(str(body.member_id, 40)) });
+      case "status": await staffEmail(req); return json({ ai: aiEnabled(), email: !!(resendKey() && Deno.env.get("RESEND_FROM")), notify: notifyEnabled() });
+      case "test_notify": await staffOrCron(req); return json({ result: await notifyNewRegistration("TEST", "Test", "Alert (please ignore)", "-", "-") });
+      case "ai_check": await staffEmail(req); return json({ result: await aiCheck(str(body.member_id, 40)) });
+      case "ai_biodata": await staffEmail(req); return json({ text: await aiBiodata(str(body.member_id, 40)) });
+      case "ai_explain": await staffEmail(req); return json({ text: await aiExplain(str(body.member_id, 40), str(body.other_id, 40)) });
+      default: return json({ error: "Unknown action" }, 400);
+    }
+  } catch (e) {
+    if (e instanceof AiOff) return json({ error: "AI is not switched on yet: add ANTHROPIC_API_KEY in Supabase Edge Function secrets." }, 503);
+    if (e instanceof UserError) return json({ error: e.message }, 400);
+    console.error(e);
+    return json({ error: "Something went wrong. Please try again or contact the bureau." }, 500);
+  }
+});
