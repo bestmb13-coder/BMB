@@ -294,10 +294,10 @@ async function profile(c){
   <div class="meta" style="margin-top:6px">${esc([c.gender,a!=null?a+' yrs':'',c.profile?.height,c.profile?.city].filter(Boolean).join(' · '))}</div>
   ${eligible(c)?'':`<p class="meta">Not in matching yet: ${esc(why(c).join('; '))}.</p>`}
   <div class="facts"><div><small>Agreed rate</small><b>${money(c.agreed_fee)}</b></div><div><small>Paid</small><b>${money(c.fee_paid)}</b></div><div><small>Pending balance</small><b${Number(c.balance)>0?' style="color:#ff9aa6"':''}>${c.balance==null?'—':money(c.balance)}</b></div><div><small>Balance due</small>${esc(fdate(c.payment_due)||'—')}</div><div><small>Membership</small>${c.plan_start?esc(fdate(c.plan_start))+' → '+esc(fdate(c.plan_expiry)):'Not set'}</div><div><small>Phone</small>${esc(c.phone||'—')}</div></div>
-  <div class="bar" style="margin-top:12px">${c.phone?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(waLink(c.phone,'Hello '+c.first_name+', this is Best Marriage Bureau.'))}">WhatsApp client</a>`:''}${c.email?`<span class="meta">${esc(c.email)}</span>`:''}<label class="sm" style="display:inline-flex;align-items:center;gap:6px;color:var(--ink)">Add photo<input type="file" accept="image/*" id="addph" style="width:auto;min-height:0;padding:4px"></label></div></div></div>
+  <div class="bar" style="margin-top:12px"><button class="sm pri" id="feeBtn">${c.agreed_fee==null?'Set agreed rate & membership':'Change rate & membership'}</button>${c.phone?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(waLink(c.phone,'Hello '+c.first_name+', this is Best Marriage Bureau.'))}">WhatsApp client</a>`:''}${c.email?`<span class="meta">${esc(c.email)}</span>`:''}<label class="sm" style="display:inline-flex;align-items:center;gap:6px;color:var(--ink)">Add photo<input type="file" accept="image/*" id="addph" style="width:auto;min-height:0;padding:4px"></label></div></div></div>
 
   <div class="sec"><h3>Payments</h3><form id="payf" class="fg"><label>Amount (CAD)<input id="pa" inputmode="decimal" placeholder="e.g. 500" required></label><label>Method<select id="pm">${METHODS.map(m=>`<option>${m}</option>`).join('')}</select></label><label>Reference / note<input id="pr" placeholder="e.g. e-Transfer ref"></label><div style="display:flex;align-items:end"><button class="pri" style="width:100%">Record payment</button></div></form>
-   ${c.agreed_fee==null?'<p class="meta">Set the agreed rate first (Edit profile → Bureau file & membership).</p>':''}
+   ${c.agreed_fee==null?'<p class="n" style="margin:10px 0 0">Set the agreed rate first: press <b>Set agreed rate &amp; membership</b> above.</p>':''}
    <div class="list" style="margin-top:12px">${pays.map(p=>`<div class="row"><span><b>${esc(p.receipt_no)}</b> · ${esc(fdt(p.received_at))} · <b>${money(p.amount)}</b> · ${esc(p.method)} ${p.reference?'· '+esc(p.reference):''}</span><button class="sm" data-rc="${esc(p.id)}">Print receipt</button></div>`).join('')||'<span class="meta">No payments recorded yet.</span>'}</div></div>
 
   <div class="secs">
@@ -335,7 +335,25 @@ async function profile(c){
   };
   $('addph').onchange=e=>{const f=e.target.files[0];if(!f)return;withBusy(null,async()=>{const blob=await shrink(f);const path=c.id+'/photo-'+crypto.randomUUID()+'.jpg';await uploadFile(path,blob);await rpc('attach_file',{p_member:c.id,p_kind:'photo',p_path:path});toast('Photo added');await reload()})};
   $('ag').onclick=()=>printAgreement(c);
+  $('feeBtn').onclick=()=>feeDialog(c);
 }
+function feeDialog(c){
+  dialog(`<h3>Rate & membership — ${esc(name(c))}</h3>
+   <label>Agreed rate (CAD, including tax)<input id="dFee" inputmode="decimal" placeholder="e.g. 2500" value="${esc(c.agreed_fee??'')}"></label>
+   <label>Package<select id="dPkg">${opt(['Basic','Silver','Gold','Premium'],c.package||'','Choose…')}</select></label>
+   <label>Balance due date<input id="dDue" type="date" value="${esc(c.payment_due||'')}"></label>
+   <label>Membership start<input id="dStart" type="date" value="${esc(c.plan_start||today())}"></label>
+   <label>Membership length<select id="dDays">${[[90,'3 months'],[180,'6 months'],[365,'1 year']].map(([d,l])=>`<option value="${d}"${(c.plan_days||365)==d?' selected':''}>${l} (${d} days)</option>`).join('')}${c.plan_days&&![90,180,365].includes(c.plan_days)?`<option value="${c.plan_days}" selected>${c.plan_days} days</option>`:''}</select></label>
+   <label>File status<select id="dSt">${FS.map(f=>`<option${f===(c.status==='New'?'Active':c.status)?' selected':''}>${f}</option>`).join('')}</select></label>
+   <p class="meta" style="margin:0">Already paid: ${money(c.fee_paid)}. Record payments in the Payments box on the client page.</p>
+   <p class="n" id="dErr"></p><div class="bar"><button class="pri" id="dSave">Save</button><button data-close>Cancel</button></div>`,(b,close)=>{
+   b.querySelector('#dSave').onclick=e=>withBusy(e.target,async()=>{const err=b.querySelector('#dErr');err.textContent='';
+     const fee=b.querySelector('#dFee').value.replace(/[$,\s]/g,'');
+     if(!/^\d+(\.\d{1,2})?$/.test(fee)){err.textContent='Enter the agreed rate as a number, like 2500 or 2499.99';return}
+     if(+fee<Number(c.fee_paid||0)){err.textContent='The agreed rate cannot be less than what is already paid ('+money(c.fee_paid)+')';return}
+     const start=b.querySelector('#dStart').value;if(!start){err.textContent='Choose the membership start date';return}
+     await patch('members',c.id,{agreed_fee:+fee,package:b.querySelector('#dPkg').value||null,payment_due:b.querySelector('#dDue').value||null,plan_start:start,plan_days:+b.querySelector('#dDays').value,status:b.querySelector('#dSt').value});
+     close();toast('Rate & membership saved');await reload()})})}
 function printAgreement(c){const L='<span class="line"></span>';printDoc('Matchmaking service agreement',`<p><b>Client:</b> ${esc(name(c))} (${esc(c.member_no)}) · Phone: ${esc(c.phone||'')}</p>
 <table><tr><td>Package</td><td>${esc(c.package||L)}</td></tr><tr><td>Agreed rate (CAD, incl. tax)</td><td>${c.agreed_fee!=null?money(c.agreed_fee):L}</td></tr><tr><td>Paid to date</td><td>${money(c.fee_paid)}</td></tr><tr><td>Balance and due date</td><td>${c.balance!=null?money(c.balance):L} by ${esc(fdate(c.payment_due))||L}</td></tr><tr><td>Membership period</td><td>${c.plan_start?esc(fdate(c.plan_start))+' to '+esc(fdate(c.plan_expiry)):L}</td></tr></table>
 <p><b>Services included:</b> ${L}${L}</p><p><b>Minimum service commitment:</b> e.g. at least ___ suitable profiles shared per month during the membership. ${L}</p>
