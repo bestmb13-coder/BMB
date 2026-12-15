@@ -292,6 +292,20 @@ function payLinkDialog(c){
       b.querySelector('#plOut').innerHTML=`<p class="aibox" style="margin:0">${esc(msg)}</p><div class="bar" style="margin:0">${c.phone?`<a class="btn pri" target="_blank" rel="noopener" href="${esc(waLink(c.phone,msg))}">Send on WhatsApp</a>`:''}<button id="plCp">Copy message</button><button data-close>Done</button></div>`;
       b.querySelector('#plGo').hidden=true;
       b.querySelector('#plCp').onclick=async()=>{try{await navigator.clipboard.writeText(msg);toast('Message copied')}catch(err){toast('Copy blocked — select the text above')}}})})}
+function invoiceDialog(c){
+  if(!status.cards)return toast('Card payments are off: add your Stripe key in Supabase (see Settings).');
+  if(!c.email)return toast('Add the client\'s email first: Stripe sends the invoice by email.');
+  dialog(`<h3>Email a Stripe invoice to ${esc(name(c))}</h3><p class="meta" style="margin:0">Sent to ${esc(c.email)}. They can pay by card from the email, Stripe reminds them before and after the due date, and the payment is recorded here automatically.</p>
+   <label>Amount (CAD)<input id="ivA" inputmode="decimal" value="${Number(c.balance).toFixed(2)}"></label>
+   <label>Due in (days)<input id="ivD" inputmode="numeric" value="7"></label>
+   <label>What it is for<input id="ivN" value="${esc(c.package?c.package+' membership fee':'Membership fee')}"></label>
+   <div class="bar"><button class="pri" id="ivGo">Email invoice</button><button data-close>Cancel</button></div><div id="ivOut"></div>`,(b)=>{
+    b.querySelector('#ivGo').onclick=e=>withBusy(e.target,async()=>{const amt=b.querySelector('#ivA').value.replace(/[$,\s]/g,'');
+      if(!/^\d+(\.\d{1,2})?$/.test(amt)||+amt<1)throw Error('Enter an amount like 500 or 249.99');
+      const r=await fn('send_invoice',{member_id:c.id,amount:amt,days:b.querySelector('#ivD').value,note:b.querySelector('#ivN').value});
+      b.querySelector('#ivGo').hidden=true;
+      b.querySelector('#ivOut').innerHTML=`<p style="margin:0">Invoice <b>${esc(r.number||'')}</b> emailed to ${esc(r.email)}, due ${esc(r.due)}.</p><div class="bar" style="margin:0"><a class="btn" target="_blank" rel="noopener" href="${esc(r.url)}">View invoice</a><button data-close>Done</button></div>`;
+      await reload()})})}
 function printReceipt(p,c){printDoc('Payment receipt',`<table><tr><td>Receipt no.</td><td><b>${esc(p.receipt_no)}</b></td></tr><tr><td>Date</td><td>${esc(fdt(p.received_at))}</td></tr><tr><td>Client</td><td>${esc(name(c))} (${esc(c.member_no)})</td></tr><tr><td>Amount received</td><td><b>CAD ${esc(Number(p.amount).toFixed(2))}</b></td></tr><tr><td>Method</td><td>${esc(p.method)}</td></tr><tr><td>Reference</td><td>${esc(p.reference)}</td></tr><tr><td>Agreed rate</td><td>${money(c.agreed_fee)}</td></tr><tr><td>Total paid to date</td><td>${money(c.fee_paid)}</td></tr><tr><td>Balance remaining</td><td>${money(c.balance)}</td></tr></table><p>Received by: <span class="line"></span></p>`)}
 
 // ---------- profile ----------
@@ -312,7 +326,7 @@ async function profile(c){
 
   <div class="sec"><h3>Payments</h3><form id="payf" class="fg"><label>Amount (CAD)<input id="pa" inputmode="decimal" placeholder="e.g. 500" required></label><label>Method<select id="pm">${METHODS.map(m=>`<option>${m}</option>`).join('')}</select></label><label>Reference / note<input id="pr" placeholder="e.g. e-Transfer ref"></label><div style="display:flex;align-items:end"><button class="pri" style="width:100%">Record payment</button></div></form>
    ${c.agreed_fee==null?'<p class="n" style="margin:10px 0 0">Set the agreed rate first: press <b>Set agreed rate &amp; membership</b> above.</p>':''}
-   ${c.agreed_fee!=null&&Number(c.balance)>0?`<div class="bar" style="margin:10px 0 0"><button id="paylink">Send card payment link</button><span class="meta">${status.cards?'Client pays by Visa, Mastercard, debit card, Apple Pay or Google Pay; the payment and receipt are recorded here automatically.':'Card payments are off: see Settings.'}</span></div>`:''}
+   ${c.agreed_fee!=null&&Number(c.balance)>0?`<div class="bar" style="margin:10px 0 0"><button id="paylink">Send card payment link</button><button id="sinv">Email Stripe invoice</button><span class="meta">${status.cards?'Client pays by Visa, Mastercard, debit card, Apple Pay or Google Pay; the payment and receipt are recorded here automatically.':'Card payments are off: see Settings.'}</span></div>`:''}
    <div class="list" style="margin-top:12px">${pays.map(p=>`<div class="row"><span><b>${esc(p.receipt_no)}</b> · ${esc(fdt(p.received_at))} · <b>${money(p.amount)}</b> · ${esc(p.method)} ${p.reference?'· '+esc(p.reference):''}</span><button class="sm" data-rc="${esc(p.id)}">Print receipt</button></div>`).join('')||'<span class="meta">No payments recorded yet.</span>'}</div></div>
 
   <div class="secs">
@@ -334,6 +348,7 @@ async function profile(c){
   $('mt').onclick=()=>go({v:'matches',id:c.id});$('ed').onclick=()=>go({v:'edit',id:c.id});
   $('dl').onclick=()=>confirmBox(`Permanently delete ${name(c)} (${c.member_no}) with all photos, ID, notes and payment records? This cannot be undone.`,'Delete permanently',async()=>{try{for(const f of filesOf(c.id))await deleteObj(f.path).catch(()=>{});await remove('members','id=eq.'+c.id);toast('Client deleted');await load();go({v:'home'})}catch(e){toast(e.message)}});
   if($('paylink'))$('paylink').onclick=()=>payLinkDialog(c);
+  if($('sinv'))$('sinv').onclick=()=>invoiceDialog(c);
   $('payf').onsubmit=e=>{e.preventDefault();const b=e.submitter||e.target.querySelector('button');withBusy(b,async()=>{const amt=$('pa').value.replace(/[$,\s]/g,'');if(!/^\d+(\.\d{1,2})?$/.test(amt)||+amt<=0)throw Error('Enter a positive amount like 500 or 249.99');const p=await rpc('record_payment',{p_member:c.id,p_amount:+amt,p_method:$('pm').value,p_reference:$('pr').value});toast('Payment recorded: '+p.receipt_no);await reload()})};
   app.onclick=async e=>{const t=e.target;
     const rc=t.closest('[data-rc]');if(rc){const p=pays.find(x=>x.id===rc.dataset.rc);printReceipt(p,c);return}

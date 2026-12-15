@@ -424,8 +424,10 @@ async function myAccount(req: Request) {
 // its signing secret is kept in the database vault (or set STRIPE_WEBHOOK_SECRET to use your own).
 const SITE_URL = "https://bestmarriagebureau.ca";
 const WEBHOOK_URL = `${SB_URL}/functions/v1/bmb`;
-const WEBHOOK_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded"];
-const stripeKey = () => (Deno.env.get("STRIPE_SECRET_KEY") ?? "").trim();
+const WEBHOOK_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded", "invoice.paid"];
+// finds the key even if extra text, quotes or "STRIPE_SECRET_KEY=" were pasted with it
+const stripeKey = () => /(sk|rk)_(live|test)_[A-Za-z0-9]+/.exec(Deno.env.get("STRIPE_SECRET_KEY") ?? "")?.[0] ?? "";
+{ const v = (Deno.env.get("STRIPE_SECRET_KEY") ?? "").trim(); if (v && !stripeKey()) console.error(`STRIPE_SECRET_KEY looks wrong: starts "${v.slice(0, 3)}", ${v.length} characters. It must contain the secret key (sk_test_… or sk_live_…).`); }
 const cardsEnabled = () => /^(sk|rk)_(live|test)_/.test(stripeKey());
 function formEncode(obj: Record<string, unknown>, prefix = "", out: string[] = []) {
   for (const [k, v] of Object.entries(obj)) {
@@ -455,8 +457,18 @@ async function webhookSecret(): Promise<string> {
 }
 // Creates the Stripe webhook that tells us about payments, once. Payments are also recorded from the thank-you page,
 // so a missing webhook only matters when a client closes the page before it loads.
+let webhookChecked = false;
 async function ensureWebhook() {
-  if (await webhookSecret()) return;
+  if (await webhookSecret()) {
+    if (webhookChecked) return;
+    const list = await stripe("GET", "webhook_endpoints", { limit: 100 });
+    for (const w of list.data ?? []) {
+      if (w.url !== WEBHOOK_URL || w.status !== "enabled") continue;
+      if (WEBHOOK_EVENTS.some((e) => !w.enabled_events.includes(e))) await stripe("POST", `webhook_endpoints/${w.id}`, { enabled_events: WEBHOOK_EVENTS });
+    }
+    webhookChecked = true;
+    return;
+  }
   const list = await stripe("GET", "webhook_endpoints", { limit: 100 });
   for (const w of list.data ?? []) if (w.url === WEBHOOK_URL) await stripe("POST", `webhook_endpoints/${w.id}`, { disabled: true });
   const w = await stripe("POST", "webhook_endpoints", { url: WEBHOOK_URL, enabled_events: WEBHOOK_EVENTS, description: "Best Marriage Bureau: record card payments in the dashboard" });
@@ -532,8 +544,50 @@ async function stripeWebhook(req: Request) {
   const same = (a: string, b: string) => a.length === b.length && [...a].reduce((d, c, i) => d | (c.charCodeAt(0) ^ b.charCodeAt(i)), 0) === 0;
   if (!v1.some((v) => same(v, hex))) return json({ error: "Bad signature" }, 400);
   const ev = JSON.parse(raw);
-  if (WEBHOOK_EVENTS.includes(ev.type)) await settle(ev.data.object);
+  if (ev.type === "invoice.paid") await settleInvoice(ev.data.object);
+  else if (WEBHOOK_EVENTS.includes(ev.type)) await settle(ev.data.object);
   return json({ received: true });
+}
+// Stripe invoices emailed to clients (Pay button, due date, Stripe's automatic reminders)
+async function stripeCustomer(m: Record<string, any>) {
+  const email = String(m.email ?? "").trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new UserError("Add the client's email address first: the invoice is sent by email.");
+  const found = await stripe("GET", "customers", { email, limit: 10 });
+  const mine = (found.data ?? []).find((c: any) => c.metadata?.member_id === m.id);
+  if (mine) return mine.id as string;
+  const c = await stripe("POST", "customers", { email, name: `${m.first_name} ${m.last_name ?? ""}`.trim(), description: `Client ${m.member_no}`,
+    metadata: { member_id: m.id, member_no: m.member_no }, preferred_locales: ["en-CA"] });
+  return c.id as string;
+}
+async function sendInvoice(body: Record<string, unknown>, by: string) {
+  const m = await memberForPay(str(body.member_id, 40)), c = cents(body.amount), bal = balanceCents(m);
+  if (c > bal) throw new UserError(`That is more than the balance of ${money(bal)}`);
+  const days = Math.min(60, Math.max(1, Math.round(Number(body.days) || 7)));
+  const note = str(body.note, 300) || "Membership fee";
+  await ensureWebhook();
+  const customer = await stripeCustomer(m);
+  const meta = { member_id: m.id, member_no: m.member_no };
+  const inv = await stripe("POST", "invoices", { customer, collection_method: "send_invoice", days_until_due: days, currency: "cad",
+    auto_advance: true, pending_invoice_items_behavior: "exclude", metadata: meta,
+    description: `Best Marriage Bureau · client ${m.member_no}`, payment_settings: { payment_method_types: ["card"] } });
+  await stripe("POST", "invoiceitems", { customer, invoice: inv.id, amount: c, currency: "cad", description: `${note} (client ${m.member_no})`, metadata: meta });
+  const sent = await stripe("POST", `invoices/${inv.id}/send`);
+  const due = new Date((sent.due_date ?? 0) * 1000).toLocaleDateString("en-CA", { timeZone: "America/Toronto", dateStyle: "medium" });
+  await db.from("notes").insert({ member_id: m.id, created_by: by,
+    body: `Stripe invoice ${sent.number ?? inv.id} emailed for ${money(c)}, due ${due}. It is recorded here automatically when paid.` });
+  await db.from("audit_log").insert({ actor: by, action: "stripe_invoice", member_id: m.id, detail: { amount: c / 100, invoice: inv.id } });
+  return { url: sent.hosted_invoice_url as string, number: sent.number as string, due, email: m.email };
+}
+async function settleInvoice(inv: Record<string, any>) {
+  if (inv.status !== "paid" || inv.currency !== "cad" || !inv.metadata?.member_id || !(inv.amount_paid > 0)) return null;
+  const { data: had } = await db.from("payments").select("id").eq("stripe_id", inv.id).maybeSingle();
+  const { data: p, error } = await db.rpc("record_card_payment", {
+    p_member: inv.metadata.member_id, p_amount: inv.amount_paid / 100, p_stripe_id: inv.id, p_reference: `Stripe invoice ${inv.number ?? inv.id}`,
+  });
+  if (error || !p) throw new Error("Could not record invoice payment: " + error?.message);
+  // @ts-ignore EdgeRuntime is provided by Supabase
+  if (!had) EdgeRuntime.waitUntil(notifyPayment(p, inv).catch((e) => console.error("notify pay", e)));
+  return p;
 }
 async function validPayLink(token: unknown) {
   if (typeof token !== "string" || !/^[A-Za-z0-9_-]{20,40}$/.test(token)) return null;
@@ -565,6 +619,11 @@ async function payAction(action: string, body: Record<string, unknown>, req: Req
       await db.from("audit_log").insert({ actor: by, action: "pay_link", member_id: m.id, detail: { amount: c / 100 } });
       ensureWebhook().catch((e) => console.error("webhook setup", e));
       return { url: `${SITE_URL}/pay.html?t=${l.token}` };
+    }
+    case "send_invoice": { // staff: email a Stripe invoice to the client
+      const by = await staffEmail(req);
+      if (!cardsEnabled()) throw new UserError("Card payments are not switched on yet: add STRIPE_SECRET_KEY in Supabase Edge Function secrets.");
+      return await sendInvoice(body, by);
     }
     case "pay_info": { // public: what a payment link is for
       const l = await validPayLink(body.token);
@@ -661,7 +720,7 @@ Deno.serve(async (req) => {
       case "chat": return json(await siteChat(body, req));
       case "signup": return json(await signup(body, req), 201);
       case "my_account": return json(await myAccount(req));
-      case "pay_link": case "pay_info": case "pay_start": case "pay_done": return json(await payAction(body.action, body, req));
+      case "pay_link": case "send_invoice": case "pay_info": case "pay_start": case "pay_done": return json(await payAction(body.action, body, req));
       case "register": return json(await register(body, req), 201);
       case "send_reminders": return json(await sendReminders());
       case "ai_match_all": {
