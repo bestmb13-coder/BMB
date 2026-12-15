@@ -1,7 +1,8 @@
 // Best Marriage Bureau — server function (registration, website sign-up, AI assistance, reminders, website chat)
 // Deploy as an Edge Function named "bmb" with "Verify JWT" turned OFF (it does its own sign-in checks).
 // Secrets it reads: ANTHROPIC_API_KEY (AI), RESEND_API_KEY (email alerts),
-// optional RESEND_FROM (sender on a verified domain, needed for emailing clients), NOTIFY_EMAIL, AI_MODEL.
+// optional RESEND_FROM (sender on a verified domain, needed for emailing clients), NOTIFY_EMAIL, AI_MODEL,
+// STRIPE_SECRET_KEY (card payments; see "card payments" below).
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import { decodeBase64, encodeBase64 } from "jsr:@std/encoding@1/base64";
 
@@ -409,12 +410,192 @@ async function myAccount(req: Request) {
   const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
   const { data, error } = jwt ? await db.auth.getUser(jwt) : { data: null, error: true };
   if (error || !data?.user || data.user.app_metadata?.role !== "client") throw new UserError("Please sign in again");
-  const { data: m } = await db.from("members").select("id,member_no,first_name,phone,email,status,id_status,profile")
+  const { data: m } = await db.from("members").select("id,member_no,first_name,phone,email,status,id_status,profile,agreed_fee,balance")
     .eq("account_id", data.user.id).maybeSingle();
   if (!m) throw new UserError("We couldn't find a profile for this account. Please WhatsApp 705-805-8181.");
   const complete = m.id_status !== "Not submitted";
   return { memberNo: m.member_no, name: m.first_name, profileFor: m.profile?.profileFor ?? "", status: m.status, complete,
-    token: complete ? "" : await continueToken(m) };
+    token: complete ? "" : await continueToken(m),
+    balance: m.agreed_fee == null ? null : Number(m.balance ?? 0), cards: cardsEnabled() };
+}
+
+// ---------- card payments (Stripe Checkout) ----------
+// Secret: STRIPE_SECRET_KEY (sk_live_… or sk_test_…). The webhook is created automatically the first time it is needed;
+// its signing secret is kept in the database vault (or set STRIPE_WEBHOOK_SECRET to use your own).
+const SITE_URL = "https://bestmarriagebureau.ca";
+const WEBHOOK_URL = `${SB_URL}/functions/v1/bmb`;
+const WEBHOOK_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded"];
+const stripeKey = () => (Deno.env.get("STRIPE_SECRET_KEY") ?? "").trim();
+const cardsEnabled = () => /^(sk|rk)_(live|test)_/.test(stripeKey());
+function formEncode(obj: Record<string, unknown>, prefix = "", out: string[] = []) {
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === undefined || v === null || v === "") continue;
+    const key = prefix ? `${prefix}[${k}]` : k;
+    if (typeof v === "object") formEncode(v as Record<string, unknown>, key, out);
+    else out.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(v))}`);
+  }
+  return out.join("&");
+}
+async function stripe(method: "GET" | "POST", path: string, params: Record<string, unknown> = {}) {
+  if (!cardsEnabled()) throw new UserError("Card payments are not switched on yet. Please pay by e-Transfer or contact the bureau on 705-805-8181.");
+  const q = formEncode(params);
+  const r = await fetch(`https://api.stripe.com/v1/${path}${method === "GET" && q ? "?" + q : ""}`, {
+    method, headers: { Authorization: `Bearer ${stripeKey()}`, "Content-Type": "application/x-www-form-urlencoded", "Stripe-Version": "2025-03-31.basil" },
+    body: method === "POST" ? q : undefined,
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { console.error("stripe", path, r.status, j?.error?.message); throw new Error("Stripe: " + (j?.error?.message ?? r.status)); }
+  return j;
+}
+async function webhookSecret(): Promise<string> {
+  const env = (Deno.env.get("STRIPE_WEBHOOK_SECRET") ?? "").trim();
+  if (env) return env;
+  const { data } = await db.rpc("bmb_stripe_webhook_secret");
+  return (data as string) ?? "";
+}
+// Creates the Stripe webhook that tells us about payments, once. Payments are also recorded from the thank-you page,
+// so a missing webhook only matters when a client closes the page before it loads.
+async function ensureWebhook() {
+  if (await webhookSecret()) return;
+  const list = await stripe("GET", "webhook_endpoints", { limit: 100 });
+  for (const w of list.data ?? []) if (w.url === WEBHOOK_URL) await stripe("POST", `webhook_endpoints/${w.id}`, { disabled: true });
+  const w = await stripe("POST", "webhook_endpoints", { url: WEBHOOK_URL, enabled_events: WEBHOOK_EVENTS, description: "Best Marriage Bureau: record card payments in the dashboard" });
+  const { error } = await db.rpc("bmb_set_stripe_webhook_secret", { p_secret: w.secret });
+  if (error) console.error("save webhook secret", error.message);
+}
+function cents(amount: unknown) {
+  const s = str(amount, 20).replace(/[$,\s]/g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) throw new UserError("Enter an amount like 500 or 249.99");
+  const c = Math.round(Number(s) * 100);
+  if (c < 100) throw new UserError("The smallest card payment is $1.00");
+  return c;
+}
+const money = (c: number) => "$" + (c / 100).toFixed(2);
+async function memberForPay(id: string) {
+  const { data: m } = await db.from("members").select("id,member_no,first_name,last_name,email,agreed_fee,fee_paid,balance").eq("id", id).maybeSingle();
+  if (!m) throw new UserError("Client not found");
+  return m;
+}
+function balanceCents(m: { agreed_fee: number | null; balance: number | null }) {
+  if (m.agreed_fee == null) throw new UserError("The membership fee hasn't been set yet. Please contact the bureau on 705-805-8181.");
+  return Math.round(Number(m.balance ?? 0) * 100);
+}
+async function checkout(m: Record<string, unknown>, amountCents: number, cancelUrl: string, link = "") {
+  await ensureWebhook().catch((e) => console.error("webhook setup", e));
+  const email = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(m.email ?? "")) ? String(m.email) : undefined;
+  const meta = { member_id: m.id, member_no: m.member_no, pay_link: link };
+  const s = await stripe("POST", "checkout/sessions", {
+    mode: "payment", payment_method_types: ["card"], customer_email: email, client_reference_id: m.member_no,
+    line_items: [{ quantity: 1, price_data: { currency: "cad", unit_amount: amountCents,
+      product_data: { name: "Best Marriage Bureau membership payment", description: `Client ${m.member_no} · ${m.first_name}` } } }],
+    metadata: meta,
+    payment_intent_data: { description: `Best Marriage Bureau · ${m.member_no} ${m.first_name}`, metadata: meta },
+    success_url: `${SITE_URL}/pay.html?s={CHECKOUT_SESSION_ID}`, cancel_url: cancelUrl,
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+  });
+  return { url: s.url as string };
+}
+// Records a paid Checkout session in the dashboard (safe to call many times)
+async function settle(s: Record<string, any>) {
+  if (s.payment_status !== "paid" || s.currency !== "cad" || !s.metadata?.member_id) return null;
+  const { data: had } = await db.from("payments").select("id").eq("stripe_id", s.id).maybeSingle();
+  const { data: p, error } = await db.rpc("record_card_payment", {
+    p_member: s.metadata.member_id, p_amount: s.amount_total / 100, p_stripe_id: s.id,
+    p_reference: `Stripe ${typeof s.payment_intent === "string" ? s.payment_intent : s.payment_intent?.id ?? s.id}`,
+  });
+  if (error || !p) throw new Error("Could not record card payment: " + error?.message);
+  if (s.metadata.pay_link) await db.from("pay_links").update({ paid_at: new Date().toISOString(), receipt_no: p.receipt_no }).eq("token", s.metadata.pay_link).is("paid_at", null);
+  // @ts-ignore EdgeRuntime is provided by Supabase
+  if (!had) EdgeRuntime.waitUntil(notifyPayment(p, s).catch((e) => console.error("notify pay", e)));
+  return p as { receipt_no: string; amount: number };
+}
+async function notifyPayment(p: Record<string, unknown>, s: Record<string, any>) {
+  const key = resendKey();
+  if (!key) return;
+  const { data: m } = await db.from("members").select("member_no,first_name,last_name,balance").eq("id", s.metadata.member_id).maybeSingle();
+  const to = Deno.env.get("NOTIFY_EMAIL") || "bestmb13@gmail.com";
+  const from = Deno.env.get("RESEND_FROM") || "Best Marriage Bureau <onboarding@resend.dev>";
+  const text = `Card payment received\n\nClient: ${m?.member_no} ${m?.first_name} ${m?.last_name ?? ""}\nAmount: $${Number(p.amount).toFixed(2)}\nReceipt: ${p.receipt_no} (already recorded in the dashboard)\nBalance remaining: $${Number(m?.balance ?? 0).toFixed(2)}\n\n${DASHBOARD_URL}`;
+  await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from, to: [to], subject: `Card payment: $${Number(p.amount).toFixed(2)} from ${m?.member_no} ${m?.first_name}`, text }) });
+}
+async function stripeWebhook(req: Request) {
+  const raw = await req.text();
+  const secret = await webhookSecret();
+  const sig = req.headers.get("stripe-signature") ?? "";
+  const t = /(?:^|,)t=(\d+)/.exec(sig)?.[1];
+  const v1 = [...sig.matchAll(/(?:^|,)v1=([0-9a-f]+)/g)].map((x) => x[1]);
+  if (!secret || !t || !v1.length || Math.abs(Date.now() / 1000 - Number(t)) > 600) return json({ error: "Bad signature" }, 400);
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(`${t}.${raw}`)));
+  const hex = [...mac].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const same = (a: string, b: string) => a.length === b.length && [...a].reduce((d, c, i) => d | (c.charCodeAt(0) ^ b.charCodeAt(i)), 0) === 0;
+  if (!v1.some((v) => same(v, hex))) return json({ error: "Bad signature" }, 400);
+  const ev = JSON.parse(raw);
+  if (WEBHOOK_EVENTS.includes(ev.type)) await settle(ev.data.object);
+  return json({ received: true });
+}
+async function validPayLink(token: unknown) {
+  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{20,40}$/.test(token)) return null;
+  const { data } = await db.from("pay_links").select("*").eq("token", token).maybeSingle();
+  return data;
+}
+async function clientMember(req: Request) {
+  const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const { data, error } = jwt ? await db.auth.getUser(jwt) : { data: null, error: true };
+  if (error || !data?.user || data.user.app_metadata?.role !== "client") throw new UserError("Please sign in again");
+  const { data: m } = await db.from("members").select("id").eq("account_id", data.user.id).maybeSingle();
+  if (!m) throw new UserError("We couldn't find a profile for this account. Please WhatsApp 705-805-8181.");
+  return memberForPay(m.id);
+}
+const linkState = async (l: Record<string, any>) => {
+  const m = await memberForPay(l.member_id);
+  return { ok: true, memberNo: m.member_no, name: m.first_name, amount: Number(l.amount), paid: !!l.paid_at, receiptNo: l.receipt_no ?? "",
+    expired: !l.paid_at && new Date(l.expires_at) < new Date(), cards: cardsEnabled() };
+};
+async function payAction(action: string, body: Record<string, unknown>, req: Request) {
+  switch (action) {
+    case "pay_link": { // staff: create a link to send to a client
+      const by = await staffEmail(req);
+      if (!cardsEnabled()) throw new UserError("Card payments are not switched on yet: add STRIPE_SECRET_KEY in Supabase Edge Function secrets.");
+      const m = await memberForPay(str(body.member_id, 40)), c = cents(body.amount);
+      if (c > balanceCents(m)) throw new UserError(`That is more than the balance of ${money(balanceCents(m))}`);
+      const { data: l, error } = await db.from("pay_links").insert({ member_id: m.id, amount: c / 100, created_by: by }).select("token").single();
+      if (error || !l) throw new Error("Could not create payment link: " + error?.message);
+      await db.from("audit_log").insert({ actor: by, action: "pay_link", member_id: m.id, detail: { amount: c / 100 } });
+      ensureWebhook().catch((e) => console.error("webhook setup", e));
+      return { url: `${SITE_URL}/pay.html?t=${l.token}` };
+    }
+    case "pay_info": { // public: what a payment link is for
+      const l = await validPayLink(body.token);
+      return l ? await linkState(l) : { ok: false };
+    }
+    case "pay_start": { // public (with link) or signed-in client: go to Stripe's secure card page
+      if (body.token !== undefined) {
+        const l = await validPayLink(body.token);
+        if (!l) throw new UserError("This payment link is not valid. Please ask the bureau for a new one.");
+        if (l.paid_at) throw new UserError("This payment link has already been paid. Thank you!");
+        if (new Date(l.expires_at) < new Date()) throw new UserError("This payment link has expired. Please ask the bureau for a new one.");
+        const m = await memberForPay(l.member_id), c = Math.round(Number(l.amount) * 100);
+        if (c > balanceCents(m)) throw new UserError("Your balance has changed since this link was made. Please contact the bureau on 705-805-8181.");
+        return await checkout(m, c, `${SITE_URL}/pay.html?t=${l.token}`, l.token);
+      }
+      const m = await clientMember(req), c = cents(body.amount), bal = balanceCents(m);
+      if (bal <= 0) throw new UserError("There is no balance to pay. Thank you!");
+      if (c > bal) throw new UserError(`That is more than your balance of ${money(bal)}`);
+      return await checkout(m, c, `${SITE_URL}/create-profile.html#signin`);
+    }
+    case "pay_done": { // public: the thank-you page checks the payment and records it if the webhook hasn't yet
+      const id = str(body.session, 300);
+      if (!/^cs_(live|test)_[A-Za-z0-9]+$/.test(id)) throw new UserError("Payment not found");
+      const s = await stripe("GET", `checkout/sessions/${id}`);
+      const p = await settle(s);
+      const { data: m } = s.metadata?.member_id ? await db.from("members").select("member_no,first_name,balance").eq("id", s.metadata.member_id).maybeSingle() : { data: null };
+      return { paid: !!p, amount: (s.amount_total ?? 0) / 100, receiptNo: p?.receipt_no ?? "", memberNo: m?.member_no ?? "", name: m?.first_name ?? "",
+        balance: m ? Number(m.balance ?? 0) : null, email: s.customer_details?.email ?? "", processing: s.status === "complete" && s.payment_status !== "paid" };
+    }
+  }
+  throw new UserError("Unknown action");
 }
 
 // ---------- public website AI assistant ----------
@@ -462,6 +643,7 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ error: "Not found" }, 404);
   try {
+    if (req.headers.has("stripe-signature")) return await stripeWebhook(req);
     if (Number(req.headers.get("content-length") ?? 0) > 12_000_000) throw new UserError("Upload too large");
     const body = await req.json();
     switch (body.action) {
@@ -479,6 +661,7 @@ Deno.serve(async (req) => {
       case "chat": return json(await siteChat(body, req));
       case "signup": return json(await signup(body, req), 201);
       case "my_account": return json(await myAccount(req));
+      case "pay_link": case "pay_info": case "pay_start": case "pay_done": return json(await payAction(body.action, body, req));
       case "register": return json(await register(body, req), 201);
       case "send_reminders": return json(await sendReminders());
       case "ai_match_all": {
@@ -489,7 +672,7 @@ Deno.serve(async (req) => {
         return json({ started: true });
       }
       case "ai_match": await staffEmail(req); return json({ rated: await aiMatchMember(str(body.member_id, 40)) });
-      case "status": await staffEmail(req); return json({ ai: aiEnabled(), email: !!(resendKey() && Deno.env.get("RESEND_FROM")), notify: notifyEnabled() });
+      case "status": await staffEmail(req); return json({ ai: aiEnabled(), email: !!(resendKey() && Deno.env.get("RESEND_FROM")), notify: notifyEnabled(), cards: cardsEnabled() });
       case "test_notify": await staffOrCron(req); return json({ result: await notifyNewRegistration("TEST", "Test", "Alert (please ignore)", "-", "-") });
       case "ai_check": await staffEmail(req); return json({ result: await aiCheck(str(body.member_id, 40)) });
       case "ai_biodata": await staffEmail(req); return json({ text: await aiBiodata(str(body.member_id, 40)) });
