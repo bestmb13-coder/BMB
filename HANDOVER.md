@@ -70,6 +70,7 @@ HANDOVER.md                     this guide
 ## Card payments (Stripe)
 
 - **Payment link:** on a client's page in the dashboard, press **Send card payment link**, check the amount and send it on WhatsApp. The link works for 14 days and can be paid once.
+- **Emailed invoice:** on a client's page press **Email Stripe invoice** (the client needs an email address). Stripe emails an invoice with a Pay button and due date; turn on reminders in Stripe → Settings → Billing → Invoices → Reminders. When paid it is recorded here automatically. Stripe charges 0.4% per paid invoice on top of card fees.
 - **Client account:** clients who signed up on the website see **Pay by card** after they sign in, whenever they have a balance.
 - When a payment goes through, it appears in the client's payments as **Card (online)** with a receipt number, the balance updates, and you get an email alert. Stripe emails the client a card receipt if **Settings → Customer emails → Successful payments** is on in Stripe.
 - Refunds are made in Stripe (Payments → the payment → Refund). Then correct the client's agreed rate or record in the dashboard as needed.
