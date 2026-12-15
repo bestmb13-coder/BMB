@@ -196,11 +196,11 @@ const M=id=>D.members.find(m=>m.id===id);
 const filesOf=(id,k)=>D.files.filter(f=>f.member_id===id&&(!k||f.kind===k)).sort((a,b)=>a.position-b.position);
 const photo1=c=>{const f=filesOf(c.id,'photo')[0];return f?url(f.path):''};
 async function load(){
-  const [members,files,payments,notes,invites,reminders,sugg,staff]=await Promise.all([
+  const [members,files,payments,notes,invites,reminders,sugg,staff,consents]=await Promise.all([
     rest('members','select=*&order=created_at.desc'),rest('member_files','select=*'),rest('payments','select=*&order=received_at.desc'),
     rest('notes','select=*&order=created_at.desc'),rest('invites','select=*&order=created_at.desc&limit=300'),
-    rest('reminders','select=*&order=due_date.asc&status=eq.Queued'),rest('match_suggestions','select=*&status=neq.Dismissed'),rest('staff','select=*')]);
-  D={members,files,payments,notes,invites,reminders,sugg,staff};
+    rest('reminders','select=*&order=due_date.asc&status=eq.Queued'),rest('match_suggestions','select=*&status=neq.Dismissed'),rest('staff','select=*'),rest('consent_records','select=*&order=signed_at.desc').catch(()=>[])]);
+  D={members,files,payments,notes,invites,reminders,sugg,staff,consents};window.__bmbConsents=consents;
   me.owner=staff.some(s=>s.email===sess.email.toLowerCase()&&s.role==='owner');
   await sign(members.map(m=>filesOf(m.id,'photo')[0]?.path).filter(Boolean)).catch(()=>{});
 }
@@ -302,7 +302,7 @@ async function profile(c){
 
   <div class="secs">
   <div class="sec"><h3>Identity & consent</h3>
-   <dl><dt>ID type</dt><dd>${esc(c.id_type||'—')}</dd><dt>ID image</dt><dd>${idf?'On file':'None'}</dd><dt>ID status</dt><dd><b>${esc(c.id_status)}</b></dd><dt>Photo sharing</dt><dd>${c.share_consent?'Authorized '+esc(fdt(c.consent?.share_at))+' ('+esc(c.consent?.share_method||'')+')':'Not authorized'+(c.consent?.share_withdrawn_at?' — withdrawn '+esc(fdt(c.consent.share_withdrawn_at)):'')}</dd><dt>Registered</dt><dd>${esc(fdt(c.created_at))} · ${esc(c.source||'')}</dd></dl>
+   <dl><dt>ID type</dt><dd>${esc(c.id_type||'—')}</dd><dt>ID image</dt><dd>${idf?'On file':'None'}</dd><dt>ID status</dt><dd><b>${esc(c.id_status)}</b></dd><dt>Photo sharing</dt><dd>${c.share_consent?'Authorized '+esc(fdt(c.consent?.share_at))+' ('+esc(c.consent?.share_method||'')+')':'Not authorized'+(c.consent?.share_withdrawn_at?' — withdrawn '+esc(fdt(c.consent.share_withdrawn_at)):'')}</dd><dt>Registered</dt><dd>${esc(fdt(c.created_at))} · ${esc(c.source||'')}</dd><dt>Signed consent</dt><dd>${(()=>{const r=(D.consents||[]).find(x=>x.member_id===c.id);return r?`Saved permanently ${esc(fdt(r.signed_at))} <button class="sm" data-cr="${esc(r.id)}">View / print</button>`:'No online record (registered in person: keep the signed paper form)'})()}</dd></dl>
    <div class="bar" style="margin-top:10px">${idf?`<button class="sm" id="vid">View ID</button><button class="sm" data-ids="Verified">Mark verified</button><button class="sm" data-ids="Rejected">Mark rejected</button><button class="sm ghost" id="delid">Delete ID image</button>`:''}${c.share_consent?'<button class="sm ghost" data-share="0">Withdraw sharing consent</button>':'<button class="sm" data-share="1">Record signed sharing consent</button>'}</div>
    ${idf?'':`<div class="fg" style="margin-top:6px"><label>ID type<select id="upT">${opt(IDT,'','Choose…')}</select></label><label>ID image (walk-in)<input type="file" id="upF" accept="image/*"></label><label class="agree wide"><input type="checkbox" id="upC"> Client consented in person to ID verification and storage</label><div><button class="sm pri" id="upGo">Upload ID</button></div></div>`}</div>
   <div class="sec ai"><h3>AI image check</h3>${chk?`<p>${chk.needs_attention?'<span class="tag r">Needs attention</span>':'<span class="tag g">No problems found</span>'} <span class="meta">${esc(fdt(c.ai_check_at))}</span></p><p>${esc(chk.summary||'')}</p>
@@ -457,6 +457,22 @@ else if(h.get('error')){history.replaceState(null,'',location.pathname);showLogi
 else{sess=store.get();sess?start():showLogin()}
 setInterval(()=>{if(sess&&view.v==='home'&&!document.activeElement?.matches('input,textarea,select')&&!document.querySelector('.dlg'))load().then(()=>{if(view.v==='home')home()}).catch(()=>{})},60000);
 }
+</script>
+<script>
+document.addEventListener('click',e=>{const b=e.target.closest('[data-cr]');if(!b)return;const r=(window.__bmbConsents||[]).find(x=>x.id===b.dataset.cr);if(!r)return;
+const E=v=>String(v??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const L={service_notice:'Service notice shown',service_notice_ack:'Service notice acknowledged',id_consent:'ID verification consent',data_consent:'Personal information and Privacy Policy consent',share_consent:'Photo and biodata sharing consent'};
+const when=new Date(r.signed_at).toLocaleString('en-CA',{timeZone:'America/Toronto',dateStyle:'long',timeStyle:'long'});
+const rows=Object.entries(r.consents||{}).map(([k,v])=>`<tr><td><b>${E(L[k]||k)}</b><br>${v.agreed?'&#9745; Agreed':'&#9744; Not agreed'}</td><td>${E(v.text)}</td></tr>`).join('');
+const w=window.open('','_blank');if(!w)return alert('Allow pop-ups to view the record');
+w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Consent record ${E(r.member_no)}</title><style>body{font:14px/1.5 Georgia,serif;max-width:800px;margin:30px auto;padding:0 20px;color:#111}h1{font-size:22px}table{width:100%;border-collapse:collapse}td{border:1px solid #999;padding:8px;vertical-align:top}td:first-child{width:32%}dt{font-weight:bold;float:left;width:170px}dd{margin:0 0 6px 180px}.n{color:#555;font-size:12px;margin-top:20px}@media print{button{display:none}}</style></head><body>
+<button onclick="print()">Print or save as PDF</button>
+<h1>Best Marriage Bureau: Client consent record</h1>
+<dl><dt>Client number</dt><dd>${E(r.member_no)}</dd><dt>Name</dt><dd>${E(r.full_name)}</dd><dt>Date of birth</dt><dd>${E(r.dob)}</dd><dt>Phone</dt><dd>${E(r.phone)}</dd><dt>Email</dt><dd>${E(r.email||'—')}</dd>
+<dt>Signed</dt><dd>${E(when)}</dd><dt>Method</dt><dd>${E(r.method)}</dd><dt>IP address</dt><dd>${E(r.ip||'—')}</dd><dt>Device</dt><dd>${E(r.user_agent||'—')}</dd>
+<dt>Privacy Policy</dt><dd>Version ${E(r.policy_version)} · ${E(r.policy_url)}</dd><dt>Record ID</dt><dd>${E(r.id)}</dd></dl>
+<h2 style="font-size:17px">What the client agreed to (exact wording)</h2><table>${rows}</table>
+<p class="n">Saved automatically when the client submitted the registration form through a personal invite link. This record is stored permanently and cannot be edited or deleted.</p></body></html>`);w.document.close()});
 </script>
 </body>
 </html>
