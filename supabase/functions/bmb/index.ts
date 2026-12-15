@@ -1,4 +1,4 @@
-// Best Marriage Bureau — server function (registration, AI assistance, reminders, website chat)
+// Best Marriage Bureau — server function (registration, website sign-up, AI assistance, reminders, website chat)
 // Deploy as an Edge Function named "bmb" with "Verify JWT" turned OFF (it does its own sign-in checks).
 // Secrets it reads: ANTHROPIC_API_KEY (AI), RESEND_API_KEY (email alerts),
 // optional RESEND_FROM (sender on a verified domain, needed for emailing clients), NOTIFY_EMAIL, AI_MODEL.
@@ -59,6 +59,7 @@ async function staffEmail(req: Request): Promise<string> {
   if (!jwt) throw new UserError("Sign in required");
   const { data, error } = await db.auth.getUser(jwt);
   if (error || !data.user?.email || !data.user.email_confirmed_at) throw new UserError("Sign in required");
+  if (data.user.app_metadata?.role === "client") throw new UserError("Staff only");
   const email = data.user.email.toLowerCase();
   const { data: s } = await db.from("staff").select("email").eq("email", email).maybeSingle();
   if (!s) throw new UserError("Staff only");
@@ -227,17 +228,19 @@ async function sendReminders() {
 
 // ---------- new-registration alert to the bureau ----------
 const notifyEnabled = () => !!resendKey();
-async function notifyNewRegistration(memberNo: string, first: string, last: string, phone: string, idType: string): Promise<{ ok: boolean; status?: number; error?: string }> {
+async function notifyNewRegistration(memberNo: string, first: string, last: string, phone: string, idType: string, signupFor = ""): Promise<{ ok: boolean; status?: number; error?: string }> {
   const key = resendKey();
   if (!key) return { ok: false, error: "RESEND_API_KEY not set" };
   const to = Deno.env.get("NOTIFY_EMAIL") || "bestmb13@gmail.com";
   // onboarding@resend.dev can send to the Resend account's own email without a verified domain
   const from = Deno.env.get("RESEND_FROM") || "Best Marriage Bureau <onboarding@resend.dev>";
   const when = new Date().toLocaleString("en-CA", { timeZone: "America/Toronto", dateStyle: "medium", timeStyle: "short" });
-  const text = `New client registration\n\nClient number: ${memberNo}\nName: ${first} ${last}\nPhone: ${phone}\nID type: ${idType} (pending verification)\nReceived: ${when}\nSigned consent and privacy policy: saved\n\nOpen the dashboard to review their profile, photos and ID:\n${DASHBOARD_URL}`;
+  const text = signupFor
+    ? `New website sign-up\n\nClient number: ${memberNo}\nName: ${first} ${last}\nProfile created by: ${signupFor}\nPhone: ${phone}\nReceived: ${when}\n\nThey have an account but have not added photos or ID yet. A quick call or WhatsApp often helps them finish.\n${DASHBOARD_URL}`
+    : `New client registration\n\nClient number: ${memberNo}\nName: ${first} ${last}\nPhone: ${phone}\nID type: ${idType} (pending verification)\nReceived: ${when}\nSigned consent and privacy policy: saved\n\nOpen the dashboard to review their profile, photos and ID:\n${DASHBOARD_URL}`;
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ from, to: [to], subject: `New registration: ${memberNo} ${first} ${last}`, text }),
+    body: JSON.stringify({ from, to: [to], subject: `${signupFor ? "New website sign-up" : "New registration"}: ${memberNo} ${first} ${last}`, text }),
   });
   if (!r.ok) { const err = (await r.text()).slice(0, 300); console.error("notify email", r.status, err); return { ok: false, status: r.status, error: err }; }
   return { ok: true };
@@ -246,7 +249,7 @@ async function notifyNewRegistration(memberNo: string, first: string, last: stri
 // ---------- registration ----------
 async function validInvite(token: unknown) {
   if (typeof token !== "string" || !/^[A-Za-z0-9_-]{20,40}$/.test(token)) return null;
-  const { data } = await db.from("invites").select("token,for_name,phone,email,used_at,expires_at").eq("token", token).maybeSingle();
+  const { data } = await db.from("invites").select("token,for_name,phone,email,used_at,expires_at,member_id").eq("token", token).maybeSingle();
   if (!data || data.used_at || new Date(data.expires_at) < new Date()) return null;
   return data;
 }
@@ -274,24 +277,47 @@ async function register(body: Record<string, unknown>, req: Request) {
     else if (str(d[k])) prefs[k] = str(d[k]);
   }
   const now = new Date().toISOString();
-  const { data: m, error } = await db.from("members").insert({
+  // A website sign-up already created the client record: complete it instead of making a duplicate.
+  let existing: { id: string; member_no: string; profile: Record<string, unknown>; consent: Record<string, unknown> } | null = null;
+  if (invite.member_id) {
+    const { data: e } = await db.from("members").select("id,member_no,profile,consent,id_status").eq("id", invite.member_id).maybeSingle();
+    if (e && e.id_status === "Not submitted") existing = e;
+  }
+  const fields = {
     first_name: str(d.first, 100), last_name: str(d.last, 100), gender: str(d.gender), dob: str(d.dob),
-    phone: str(d.phone, 40), email: str(d.email, 200) || null, profile, prefs, source: "Online form (invite link)",
-    id_type: str(body.idType), id_status: "Pending", share_consent: true, status: "New",
-    consent: { terms_at: now, terms_version: "BMB-notice-v3", data_at: now, id_at: now, id_method: "Online form",
-      share_at: now, share_method: "Online form", share_version: "BMB-photo-v2", ai_processing_notice: true, privacy_policy: POLICY_VERSION },
-  }).select("id,member_no").single();
-  if (error || !m) throw new Error("Could not save registration: " + error?.message);
+    phone: str(d.phone, 40), email: str(d.email, 200) || null, prefs,
+    id_type: str(body.idType), id_status: "Pending", share_consent: true,
+  };
+  const consent = { terms_at: now, terms_version: "BMB-notice-v3", data_at: now, id_at: now, id_method: "Online form",
+    share_at: now, share_method: "Online form", share_version: "BMB-photo-v2", ai_processing_notice: true, privacy_policy: POLICY_VERSION };
+  let m: { id: string; member_no: string };
+  if (existing) {
+    m = existing;
+  } else {
+    const { data: ins, error } = await db.from("members").insert({ ...fields, profile, consent, source: "Online form (invite link)", status: "New" })
+      .select("id,member_no").single();
+    if (error || !ins) throw new Error("Could not save registration: " + error?.message);
+    m = ins;
+  }
+  const saved: string[] = [];
   try {
     const up = async (path: string, bytes: Uint8Array, kind: string, position: number) => {
       const { error: e } = await db.storage.from(BUCKET).upload(path, bytes, { contentType: "image/jpeg", upsert: false });
       if (e) throw e;
+      saved.push(path);
       await db.from("member_files").insert({ member_id: m.id, kind, position, path });
     };
     await up(`${m.id}/id-${crypto.randomUUID()}.jpg`, idBytes, "id", 1);
     for (let i = 0; i < photoBytes.length; i++) await up(`${m.id}/photo-${i + 1}-${crypto.randomUUID()}.jpg`, photoBytes[i], "photo", i + 1);
+    if (existing) {
+      const { error } = await db.from("members").update({ ...fields, profile: { ...(existing.profile ?? {}), ...profile },
+        consent: { ...(existing.consent ?? {}), ...consent } }).eq("id", m.id);
+      if (error) throw error;
+    }
   } catch (e) {
-    await db.from("members").delete().eq("id", m.id); // roll back the half-saved record
+    if (existing) { // keep the sign-up record, remove only what this attempt added
+      if (saved.length) { await db.storage.from(BUCKET).remove(saved); await db.from("member_files").delete().in("path", saved); }
+    } else await db.from("members").delete().eq("id", m.id); // roll back the half-saved record
     throw new Error("Could not store images: " + (e as Error).message);
   }
   // permanent, unchangeable proof of what the client agreed to (kept even if the client file is later deleted)
@@ -304,7 +330,7 @@ async function register(body: Record<string, unknown>, req: Request) {
   });
   if (ce) console.error("consent record", ce.message);
   await db.from("invites").update({ used_at: now, member_id: m.id }).eq("token", invite.token);
-  await db.from("notes").insert({ member_id: m.id, body: "Registered online through invite link", created_by: "system" });
+  await db.from("notes").insert({ member_id: m.id, body: existing ? "Completed full registration (photos and ID) after website sign-up" : "Registered online through invite link", created_by: "system" });
   await db.from("audit_log").insert({ actor: "client", action: "register", member_id: m.id });
   // @ts-ignore EdgeRuntime is provided by Supabase
   EdgeRuntime.waitUntil(notifyNewRegistration(m.member_no, str(d.first, 100), str(d.last, 100), str(d.phone, 40), str(body.idType)).catch((e) => console.error("notify", e)));
@@ -313,6 +339,82 @@ async function register(body: Record<string, unknown>, req: Request) {
     EdgeRuntime.waitUntil(aiCheck(m.id).catch((e) => console.error("ai check", e)));
   }
   return { memberNo: m.member_no };
+}
+
+// ---------- public website sign-up (create-profile.html) and client sign-in ----------
+const PROFILE_FOR = ["Myself", "My Son", "My Daughter", "My Brother", "My Sister", "Relative / Friend"];
+const SIGNUP_CONSENT = "I confirm the person this profile is for is 18 or older and agrees to it being created. I consent to Best Marriage Bureau storing these details to contact me about matchmaking, as described in the Privacy Policy, which I have read.";
+const ipOf = (req: Request) => (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || req.headers.get("cf-connecting-ip") || "";
+async function ipHash(req: Request, salt: string) {
+  return encodeBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(salt + (ipOf(req) || "unknown")))));
+}
+async function continueToken(member: { id: string; first_name: string; phone: string | null; email: string | null }) {
+  const { data: open } = await db.from("invites").select("token").eq("member_id", member.id).is("used_at", null)
+    .gt("expires_at", new Date(Date.now() + 864e5).toISOString()).order("expires_at", { ascending: false }).limit(1).maybeSingle();
+  if (open) return open.token as string;
+  const { data: inv, error } = await db.from("invites").insert({ for_name: member.first_name, phone: member.phone, email: member.email,
+    created_by: "website sign-up", member_id: member.id, expires_at: new Date(Date.now() + 30 * 864e5).toISOString() }).select("token").single();
+  if (error || !inv) throw new Error("Could not create registration link: " + error?.message);
+  return inv.token as string;
+}
+
+async function signup(body: Record<string, unknown>, req: Request) {
+  if (str(body.website)) return { ok: true, memberNo: "", token: "" }; // hidden field only bots fill in
+  const d = (body.data ?? {}) as Record<string, unknown>;
+  const profileFor = str(d.profileFor, 40), gender = str(d.gender), first = str(d.first, 100), last = str(d.last, 100);
+  const phone = str(d.phone, 40), email = str(d.email, 200).toLowerCase(), password = typeof body.password === "string" ? body.password : "";
+  if (!PROFILE_FOR.includes(profileFor)) throw new UserError("Choose who this profile is for");
+  if (!["Male", "Female"].includes(gender)) throw new UserError("Choose gender");
+  if (!first || !last) throw new UserError("Enter first and last name");
+  if (phone.replace(/\D/g, "").length < 7) throw new UserError("Enter a valid phone number");
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new UserError("Enter a valid email address");
+  if (password.length < 8 || password.length > 72) throw new UserError("Password must be 8 to 72 characters");
+  if (body.consent !== true) throw new UserError("Please tick the consent box");
+  const { data: ok } = await db.rpc("signup_allow", { p_ip: await ipHash(req, "bmb-signup:") });
+  if (!ok) throw new UserError("Too many sign-ups from this connection. Please try again later or WhatsApp 705-805-8181.");
+  const { data: isStaff } = await db.from("staff").select("email").eq("email", email).maybeSingle();
+  if (isStaff) throw new UserError("This email belongs to a bureau staff account. Please use a different email.");
+
+  const { data: u, error: ue } = await db.auth.admin.createUser({ email, password, email_confirm: true,
+    app_metadata: { role: "client" }, user_metadata: { name: `${first} ${last}` } });
+  if (ue || !u?.user) {
+    if (/already|registered|exists/i.test(ue?.message ?? "")) throw new UserError("An account with this email already exists. Please sign in instead.");
+    if (/password/i.test(ue?.message ?? "")) throw new UserError(ue!.message);
+    throw new Error("Could not create account: " + ue?.message);
+  }
+  const now = new Date().toISOString();
+  const { data: m, error } = await db.from("members").insert({
+    first_name: first, last_name: last, gender, phone, email, account_id: u.user.id, profile: { profileFor },
+    source: "Website sign-up", status: "New", consent: { signup_at: now, privacy_policy: POLICY_VERSION },
+  }).select("id,member_no,first_name,phone,email").single();
+  if (error || !m) {
+    await db.auth.admin.deleteUser(u.user.id);
+    throw new Error("Could not save sign-up: " + error?.message);
+  }
+  const token = await continueToken(m);
+  const { error: ce } = await db.from("consent_records").insert({
+    signed_at: now, member_id: m.id, member_no: m.member_no, full_name: `${first} ${last}`, phone, email,
+    method: `Website sign-up (profile for: ${profileFor})`, ip: ipOf(req) || null, user_agent: str(req.headers.get("user-agent") ?? "", 400) || null,
+    policy_version: POLICY_VERSION, policy_url: POLICY_URL, consents: { signup_consent: { agreed: true, text: SIGNUP_CONSENT } },
+  });
+  if (ce) console.error("consent record", ce.message);
+  await db.from("notes").insert({ member_id: m.id, body: `Signed up on the website (profile for: ${profileFor}). Photos and ID not added yet.`, created_by: "system" });
+  await db.from("audit_log").insert({ actor: "client", action: "signup", member_id: m.id, detail: { profileFor } });
+  // @ts-ignore EdgeRuntime is provided by Supabase
+  EdgeRuntime.waitUntil(notifyNewRegistration(m.member_no, first, last, phone, "", profileFor).catch((e) => console.error("notify", e)));
+  return { ok: true, memberNo: m.member_no, token };
+}
+
+async function myAccount(req: Request) {
+  const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const { data, error } = jwt ? await db.auth.getUser(jwt) : { data: null, error: true };
+  if (error || !data?.user || data.user.app_metadata?.role !== "client") throw new UserError("Please sign in again");
+  const { data: m } = await db.from("members").select("id,member_no,first_name,phone,email,status,id_status,profile")
+    .eq("account_id", data.user.id).maybeSingle();
+  if (!m) throw new UserError("We couldn't find a profile for this account. Please WhatsApp 705-805-8181.");
+  const complete = m.id_status !== "Not submitted";
+  return { memberNo: m.member_no, name: m.first_name, profileFor: m.profile?.profileFor ?? "", status: m.status, complete,
+    token: complete ? "" : await continueToken(m) };
 }
 
 // ---------- public website AI assistant ----------
@@ -365,9 +467,18 @@ Deno.serve(async (req) => {
     switch (body.action) {
       case "invite": {
         const inv = await validInvite(body.token);
-        return json(inv ? { ok: true, name: inv.for_name ?? "", phone: inv.phone ?? "", email: inv.email ?? "" } : { ok: false });
+        if (!inv) return json({ ok: false });
+        let pre: Record<string, unknown> = {};
+        if (inv.member_id) {
+          const { data: m } = await db.from("members").select("first_name,last_name,gender,phone,email,profile,id_status").eq("id", inv.member_id).maybeSingle();
+          if (m && m.id_status !== "Not submitted") return json({ ok: false }); // already completed
+          if (m) pre = { first: m.first_name, last: m.last_name ?? "", gender: m.gender ?? "", profileFor: m.profile?.profileFor ?? "" };
+        }
+        return json({ ok: true, name: inv.for_name ?? "", phone: inv.phone ?? "", email: inv.email ?? "", ...pre });
       }
       case "chat": return json(await siteChat(body, req));
+      case "signup": return json(await signup(body, req), 201);
+      case "my_account": return json(await myAccount(req));
       case "register": return json(await register(body, req), 201);
       case "send_reminders": return json(await sendReminders());
       case "ai_match_all": {
