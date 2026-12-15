@@ -410,7 +410,7 @@ async function matches(c){
 
 // ---------- invites ----------
 function regUrl(tok){return new URL('register.html?t='+tok,location.href).href}
-function inviteMsg(nm,link){return `Hello ${nm||''}, thank you for choosing Best Marriage Bureau. Please complete your private registration here (you will need 5 recent photos and a government photo ID): ${link}  This link is just for you and expires in 14 days. Our privacy policy: ${new URL('privacy.html',location.href).href}  Questions: 705-805-8181`}
+function inviteMsg(nm,link){return `Hello ${nm||''}, thank you for choosing Best Marriage Bureau. Please complete your private registration here (you will need 5 recent photos and a government photo ID): ${link}  This link is just for you and expires in 14 days.  Questions: 705-805-8181`}
 function invites(){
   const st=i=>i.used_at?'Used':new Date(i.expires_at)<new Date()?'Expired':'Open';
   app.innerHTML=`<h2 style="font-size:30px;margin-bottom:10px">Send a registration link</h2>
