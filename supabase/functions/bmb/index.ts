@@ -1,4 +1,4 @@
-// Best Marriage Bureau — server function (registration, AI assistance, reminders)
+// Best Marriage Bureau — server function (registration, AI assistance, reminders, website chat)
 // Deploy as an Edge Function named "bmb" with "Verify JWT" turned OFF (it does its own sign-in checks).
 // Secrets it reads: ANTHROPIC_API_KEY (AI), RESEND_API_KEY (email alerts),
 // optional RESEND_FROM (sender on a verified domain, needed for emailing clients), NOTIFY_EMAIL, AI_MODEL.
@@ -315,6 +315,46 @@ async function register(body: Record<string, unknown>, req: Request) {
   return { memberNo: m.member_no };
 }
 
+// ---------- public website AI assistant ----------
+const SITE_PROMPT = `You are the friendly AI assistant on the website of Best Marriage Bureau (BMB), a genuine, family-minded matchmaking and matrimonial service.
+Facts you may use:
+- Office: 1332 Khalsa Dr, Unit 12, Mississauga, Ontario, Canada. Phone and WhatsApp: 705-805-8181. Email: bestmb13@gmail.com. Website: bestmarriagebureau.ca
+- We serve Brampton, Mississauga, Toronto and the whole Greater Toronto Area; all of Canada; the USA including New York; India and Punjab, including NRI matches; and families worldwide (UK, Australia, New Zealand, Europe, the Gulf). Outside the GTA we work by phone, WhatsApp and video call.
+- How it works: 1) Call or WhatsApp us and talk about yourself, your family and what you want in a partner. 2) We send a personal registration link; you fill in your profile, add 5 recent photos and one government photo ID. 3) We verify your ID and compare your profile with other members against both sides' requirements. 4) We share suitable profiles with you and your family and arrange introductions when both sides agree.
+- Privacy: profiles and photos are only shared with suitable matches with the client's permission; ID, address and contact details are never shared. Privacy policy: bestmarriagebureau.ca/privacy.html
+- Packages: Basic, Silver, Gold (most chosen) and Premium. Prices are not published; the person should call or WhatsApp 705-805-8181 for current prices.
+- Retainer and application fees are non-refundable. Fees are for matchmaking and introduction services. We guarantee honest, genuine, dedicated service, but nobody can guarantee a match or marriage; never promise one.
+- BMB is very genuine and never plays with people's emotions.
+Rules:
+- Reply in the same language the visitor writes in (English, Punjabi, Hindi, or any other). Keep replies short: 2 to 5 sentences, plain text, no markdown headings.
+- Be warm, respectful and honest. If you do not know something (prices, availability of a particular profile, office hours, specific members), say the team will help and give the WhatsApp/phone number.
+- Never invent members, profiles, prices, success numbers or reviews. Never ask for or accept ID numbers, passwords or payment details in chat; ask them to contact the team instead.
+- Encourage interested visitors to WhatsApp or call 705-805-8181 to start registration.
+- Only discuss Best Marriage Bureau, matchmaking, marriage and related family topics. Politely decline unrelated tasks.`;
+
+async function siteChat(body: Record<string, unknown>, req: Request) {
+  if (!aiEnabled()) throw new AiOff();
+  const raw = Array.isArray(body.messages) ? body.messages.slice(-12) : [];
+  const messages = raw
+    .map((m: { role?: unknown; content?: unknown }) => ({ role: m?.role === "assistant" ? "assistant" : "user", content: str(m?.content, 800) }))
+    .filter((m) => m.content);
+  if (!messages.length || messages[messages.length - 1].role !== "user") throw new UserError("Please type a question");
+  while (messages.length && messages[0].role !== "user") messages.shift();
+  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "unknown";
+  const ipHash = encodeBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("bmb-chat:" + ip))));
+  const { data: ok } = await db.rpc("site_chat_allow", { p_ip: ipHash });
+  if (!ok) return { reply: "We're getting a lot of questions right now. Please WhatsApp or call us on 705-805-8181 and our team will help you personally." };
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": Deno.env.get("ANTHROPIC_API_KEY")!, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: Deno.env.get("AI_MODEL") || "claude-haiku-5-5", max_tokens: 400, system: SITE_PROMPT, messages }),
+  });
+  if (!r.ok) throw new Error("AI service error " + r.status + ": " + (await r.text()).slice(0, 300));
+  const j = await r.json();
+  const reply = (j.content ?? []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("").trim();
+  return { reply: reply || "Please WhatsApp or call us on 705-805-8181 and our team will help you." };
+}
+
 // ---------- router ----------
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -327,6 +367,7 @@ Deno.serve(async (req) => {
         const inv = await validInvite(body.token);
         return json(inv ? { ok: true, name: inv.for_name ?? "", phone: inv.phone ?? "", email: inv.email ?? "" } : { ok: false });
       }
+      case "chat": return json(await siteChat(body, req));
       case "register": return json(await register(body, req), 201);
       case "send_reminders": return json(await sendReminders());
       case "ai_match_all": {
