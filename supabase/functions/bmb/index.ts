@@ -425,7 +425,9 @@ async function myAccount(req: Request) {
 const SITE_URL = "https://bestmarriagebureau.ca";
 const WEBHOOK_URL = `${SB_URL}/functions/v1/bmb`;
 const WEBHOOK_EVENTS = ["checkout.session.completed", "checkout.session.async_payment_succeeded"];
-const stripeKey = () => (Deno.env.get("STRIPE_SECRET_KEY") ?? "").trim();
+// finds the key even if extra text, quotes or "STRIPE_SECRET_KEY=" were pasted with it
+const stripeKey = () => /(sk|rk)_(live|test)_[A-Za-z0-9]+/.exec(Deno.env.get("STRIPE_SECRET_KEY") ?? "")?.[0] ?? "";
+{ const v = (Deno.env.get("STRIPE_SECRET_KEY") ?? "").trim(); if (v && !stripeKey()) console.error(`STRIPE_SECRET_KEY looks wrong: starts "${v.slice(0, 3)}", ${v.length} characters. It must contain the secret key (sk_test_… or sk_live_…).`); }
 const cardsEnabled = () => /^(sk|rk)_(live|test)_/.test(stripeKey());
 function formEncode(obj: Record<string, unknown>, prefix = "", out: string[] = []) {
   for (const [k, v] of Object.entries(obj)) {
