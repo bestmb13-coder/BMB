@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /admin.html
+Disallow: /register.html
+Sitemap: https://bestmarriagebureau.ca/sitemap.xml
