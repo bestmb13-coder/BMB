@@ -10,6 +10,7 @@ No passwords or secret keys are included. Those stay in your own accounts.
 |---|---|---|
 | Staff dashboard | Clients, payments, receipts, ID checks, AI biodata, matching, reminders, consent records | `admin.html` → https://bestmb13-coder.github.io/BMB/admin.html |
 | Client registration form | Personal invite link; 5 photos, ID, 4 required consents | `register.html` (opened from the link you send) |
+| Appointment booking | Visitors pick a free time on the website and leave their name and phone; staff confirm, cancel or add bookings and set opening hours on the dashboard's **Appointments** page | `book.js` (website section `#book`) + `bookings.js` (dashboard) |
 | Pay by card page | Clients pay their membership balance by Visa, Mastercard, debit card, Apple Pay or Google Pay (Stripe); payment and receipt are recorded in the dashboard automatically | `pay.html` → https://bestmarriagebureau.ca/pay.html |
 | Privacy policy | Public page linked from the form | `privacy.html` → https://bestmb13-coder.github.io/BMB/privacy.html |
 | Post videos | Upload a video once and post it to Facebook, Instagram, YouTube and TikTok, now or scheduled. Setup: `SOCIAL-SETUP.md` | `social.js` + Edge Function "social" (`supabase/functions/social/index.ts`) |
@@ -76,3 +77,11 @@ HANDOVER.md                     this guide
 - Refunds are made in Stripe (Payments → the payment → Refund). Then correct the client's agreed rate or record in the dashboard as needed.
 - Fees: 2.9% + 30¢ per Canadian card payment, no monthly fee (https://stripe.com/en-ca/pricing). Payouts go to your bank account automatically.
 - Debit: Visa Debit and Mastercard Debit cards work like credit cards. Interac debit online works only through Apple Pay or Google Pay and must be requested from Stripe.
+
+## Appointment booking
+
+- **Website:** the **Book an appointment** section (https://bestmarriagebureau.ca/#book) shows free times in Toronto time. Visitors choose in person, phone or video call, pick a day and time, and enter their name and phone (email optional). Two people can never book the same time.
+- **Dashboard → Appointments:** new bookings show as **Needs confirming**, and the menu shows how many are waiting. Press **Confirm + WhatsApp** to confirm and send the client a ready-written WhatsApp message, or **Cancel** to free the time. After the appointment mark it **Done** or **No-show**. **+ Add appointment** saves bookings taken by phone.
+- **Opening hours & days off:** set the hours for each weekday, appointment length (30 minutes to start), how far ahead people can book, the earliest booking (12 hours' notice to start), the meeting choices, and days off such as holidays. You can pause online booking there too.
+- Database setup: `supabase/upgrades/2026-12-15-appointments.sql` (already in `schema.sql`). No server function or secret is needed.
+- Limits against spam: 4 bookings an hour per connection, 150 a day in total, and at most 2 open bookings per phone number.
