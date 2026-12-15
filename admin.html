@@ -191,7 +191,7 @@ const uploadFile=(path,blob)=>api('/storage/v1/object/client-files/'+path.split(
 const deleteObj=path=>api('/storage/v1/object/client-files',{method:'DELETE',body:{prefixes:[path]}});
 
 // ---------- data ----------
-let D={members:[],files:[],payments:[],notes:[],invites:[],reminders:[],sugg:[],staff:[]},me={email:'',owner:false},status={ai:false,email:false},view={v:'home'},filt={q:'',gender:'',status:'',id:'',pay:'',amin:'',amax:''},payFilt='';
+let D={members:[],files:[],payments:[],notes:[],invites:[],reminders:[],sugg:[],staff:[]},me={email:'',owner:false},status={ai:false,email:false,cards:false},view={v:'home'},filt={q:'',gender:'',status:'',id:'',pay:'',amin:'',amax:''},payFilt='';
 const M=id=>D.members.find(m=>m.id===id);
 const filesOf=(id,k)=>D.files.filter(f=>f.member_id===id&&(!k||f.kind===k)).sort((a,b)=>a.position-b.position);
 const photo1=c=>{const f=filesOf(c.id,'photo')[0];return f?url(f.path):''};
@@ -278,6 +278,19 @@ function payments(){
   app.onclick=e=>{const r=e.target.closest('[data-rc]');if(r){const p=D.payments.find(x=>x.id===r.dataset.rc);return printReceipt(p,M(p.member_id))}const t=e.target.closest('tr[data-id]');if(t)go({v:'profile',id:t.dataset.id})};
 }
 function printDoc(title,body){const w=window.open('','_blank');if(!w){toast('Allow pop-ups to print');return}w.document.write('<!doctype html><meta charset="utf-8"><title>'+esc(title)+'</title><style>body{font:15px/1.6 Arial,sans-serif;margin:40px;color:#111}h1{font-size:24px;margin:0}h2{font-size:18px}table{border-collapse:collapse}td{padding:4px 14px 4px 0}.line{display:inline-block;min-width:240px;border-bottom:1px solid #000}</style><h1>BEST MARRIAGE BUREAU</h1><div>1332 Khalsa Dr, Unit 12, Mississauga, ON · 705-805-8181 · bestmb13@gmail.com</div><h2>'+esc(title)+'</h2>'+body);w.document.close();w.focus();setTimeout(()=>w.print(),300)}
+function payLinkDialog(c){
+  if(!status.cards)return toast('Card payments are off: add your Stripe key in Supabase (see Settings).');
+  const bal=Number(c.balance).toFixed(2);
+  dialog(`<h3>Card payment link for ${esc(name(c))}</h3><p class="meta" style="margin:0">Balance ${money(c.balance)}. The link works for 14 days and can be paid once.</p>
+   <label>Amount (CAD)<input id="plA" inputmode="decimal" value="${bal}"></label>
+   <div class="bar"><button class="pri" id="plGo">Create link</button><button data-close>Cancel</button></div><div id="plOut"></div>`,(b,close)=>{
+    b.querySelector('#plGo').onclick=e=>withBusy(e.target,async()=>{const amt=b.querySelector('#plA').value.replace(/[$,\s]/g,'');
+      if(!/^\d+(\.\d{1,2})?$/.test(amt)||+amt<1)throw Error('Enter an amount like 500 or 249.99');
+      const r=await fn('pay_link',{member_id:c.id,amount:amt});
+      const msg=`Hello ${(c.first_name||'').trim()}, here is your secure link to pay $${Number(amt).toFixed(2)} for your Best Marriage Bureau membership by Visa, Mastercard or debit card:\n${r.url}\nThank you! Best Marriage Bureau, 705-805-8181`;
+      b.querySelector('#plOut').innerHTML=`<p class="aibox" style="margin:0">${esc(msg)}</p><div class="bar" style="margin:0">${c.phone?`<a class="btn pri" target="_blank" rel="noopener" href="${esc(waLink(c.phone,msg))}">Send on WhatsApp</a>`:''}<button id="plCp">Copy message</button><button data-close>Done</button></div>`;
+      b.querySelector('#plGo').hidden=true;
+      b.querySelector('#plCp').onclick=async()=>{try{await navigator.clipboard.writeText(msg);toast('Message copied')}catch(err){toast('Copy blocked — select the text above')}}})})}
 function printReceipt(p,c){printDoc('Payment receipt',`<table><tr><td>Receipt no.</td><td><b>${esc(p.receipt_no)}</b></td></tr><tr><td>Date</td><td>${esc(fdt(p.received_at))}</td></tr><tr><td>Client</td><td>${esc(name(c))} (${esc(c.member_no)})</td></tr><tr><td>Amount received</td><td><b>CAD ${esc(Number(p.amount).toFixed(2))}</b></td></tr><tr><td>Method</td><td>${esc(p.method)}</td></tr><tr><td>Reference</td><td>${esc(p.reference)}</td></tr><tr><td>Agreed rate</td><td>${money(c.agreed_fee)}</td></tr><tr><td>Total paid to date</td><td>${money(c.fee_paid)}</td></tr><tr><td>Balance remaining</td><td>${money(c.balance)}</td></tr></table><p>Received by: <span class="line"></span></p>`)}
 
 // ---------- profile ----------
@@ -298,6 +311,7 @@ async function profile(c){
 
   <div class="sec"><h3>Payments</h3><form id="payf" class="fg"><label>Amount (CAD)<input id="pa" inputmode="decimal" placeholder="e.g. 500" required></label><label>Method<select id="pm">${METHODS.map(m=>`<option>${m}</option>`).join('')}</select></label><label>Reference / note<input id="pr" placeholder="e.g. e-Transfer ref"></label><div style="display:flex;align-items:end"><button class="pri" style="width:100%">Record payment</button></div></form>
    ${c.agreed_fee==null?'<p class="n" style="margin:10px 0 0">Set the agreed rate first: press <b>Set agreed rate &amp; membership</b> above.</p>':''}
+   ${c.agreed_fee!=null&&Number(c.balance)>0?`<div class="bar" style="margin:10px 0 0"><button id="paylink">Send card payment link</button><span class="meta">${status.cards?'Client pays by Visa, Mastercard, debit card, Apple Pay or Google Pay; the payment and receipt are recorded here automatically.':'Card payments are off: see Settings.'}</span></div>`:''}
    <div class="list" style="margin-top:12px">${pays.map(p=>`<div class="row"><span><b>${esc(p.receipt_no)}</b> · ${esc(fdt(p.received_at))} · <b>${money(p.amount)}</b> · ${esc(p.method)} ${p.reference?'· '+esc(p.reference):''}</span><button class="sm" data-rc="${esc(p.id)}">Print receipt</button></div>`).join('')||'<span class="meta">No payments recorded yet.</span>'}</div></div>
 
   <div class="secs">
@@ -318,6 +332,7 @@ async function profile(c){
   const $=id=>document.getElementById(id);
   $('mt').onclick=()=>go({v:'matches',id:c.id});$('ed').onclick=()=>go({v:'edit',id:c.id});
   $('dl').onclick=()=>confirmBox(`Permanently delete ${name(c)} (${c.member_no}) with all photos, ID, notes and payment records? This cannot be undone.`,'Delete permanently',async()=>{try{for(const f of filesOf(c.id))await deleteObj(f.path).catch(()=>{});await remove('members','id=eq.'+c.id);toast('Client deleted');await load();go({v:'home'})}catch(e){toast(e.message)}});
+  if($('paylink'))$('paylink').onclick=()=>payLinkDialog(c);
   $('payf').onsubmit=e=>{e.preventDefault();const b=e.submitter||e.target.querySelector('button');withBusy(b,async()=>{const amt=$('pa').value.replace(/[$,\s]/g,'');if(!/^\d+(\.\d{1,2})?$/.test(amt)||+amt<=0)throw Error('Enter a positive amount like 500 or 249.99');const p=await rpc('record_payment',{p_member:c.id,p_amount:+amt,p_method:$('pm').value,p_reference:$('pr').value});toast('Payment recorded: '+p.receipt_no);await reload()})};
   app.onclick=async e=>{const t=e.target;
     const rc=t.closest('[data-rc]');if(rc){const p=pays.find(x=>x.id===rc.dataset.rc);printReceipt(p,c);return}
@@ -432,7 +447,7 @@ function invites(){
 // ---------- settings ----------
 function settings(){
   app.innerHTML=`<h2 style="font-size:30px;margin-bottom:10px">Settings</h2>
-  <div class="sec"><h3>Automation status</h3><dl><dt>AI features</dt><dd>${status.ai?'<span class="tag g">On</span>':'<span class="tag r">Off</span> — add secret <b>ANTHROPIC_API_KEY</b> in Supabase → Edge Functions → Secrets.'}</dd><dt>Email reminders</dt><dd>${status.email?'<span class="tag g">On</span>':'<span class="tag r">Off</span> — add secrets <b>RESEND_API_KEY</b> and <b>RESEND_FROM</b> (e.g. Best Marriage Bureau &lt;office@yourdomain.ca&gt;).'}</dd><dt>Daily jobs</dt><dd>Every morning: match suggestions, AI matching (new or changed profiles), reminders and email sending.</dd></dl>
+  <div class="sec"><h3>Automation status</h3><dl><dt>AI features</dt><dd>${status.ai?'<span class="tag g">On</span>':'<span class="tag r">Off</span> — add secret <b>ANTHROPIC_API_KEY</b> in Supabase → Edge Functions → Secrets.'}</dd><dt>Email reminders</dt><dd>${status.email?'<span class="tag g">On</span>':'<span class="tag r">Off</span> — add secrets <b>RESEND_API_KEY</b> and <b>RESEND_FROM</b> (e.g. Best Marriage Bureau &lt;office@yourdomain.ca&gt;).'}</dd><dt>Card payments</dt><dd>${status.cards?'<span class="tag g">On</span> — clients pay by card from a payment link or their website account; payments and receipts are recorded automatically.':'<span class="tag r">Off</span> — add secret <b>STRIPE_SECRET_KEY</b> (from Stripe → Developers → API keys) in Supabase → Edge Functions → Secrets.'}</dd><dt>Daily jobs</dt><dd>Every morning: match suggestions, AI matching (new or changed profiles), reminders and email sending.</dd></dl>
    <div class="bar" style="margin-top:10px"><button id="runrem">Create reminders now</button><button id="runm">Recalculate all matches now</button><button id="runai">Run AI matching for everyone now</button></div></div>
   <div class="sec"><h3>Staff accounts</h3><div class="list">${D.staff.map(s=>`<div class="row"><span>${esc(s.email)} <span class="tag">${esc(s.role)}</span></span>${me.owner&&s.email!==sess.email.toLowerCase()?`<button class="sm ghost" data-rm="${esc(s.email)}">Remove</button>`:''}</div>`).join('')}</div>
    ${me.owner?`<form id="sf" class="fg" style="margin-top:12px"><label>Staff email<input id="se" type="email" required></label><label>Role<select id="sr"><option value="staff">Staff</option><option value="owner">Owner</option></select></label><div style="display:flex;align-items:end"><button class="pri" style="width:100%">Add to staff list</button></div></form>

@@ -106,7 +106,7 @@ const STEPS=['Profile For','Gender','Name','Contact','Password'];
 const KEEP='bmb_signup';
 let d={};try{d=JSON.parse(sessionStorage.getItem(KEEP)||'{}')}catch(e){}
 const save=()=>{try{sessionStorage.setItem(KEEP,JSON.stringify(d))}catch(e){}};
-let step=0,busy=false;
+let step=0,busy=false,TOKEN='';
 const f=()=>FOR.find(x=>x[0]===d.profileFor)||FOR[0];
 const self=()=>d.profileFor==='Myself';
 const implied=()=>f()[2];
@@ -212,7 +212,7 @@ function signin(email=''){
       const r=await fetch(CFG.url+'/auth/v1/token?grant_type=password',{method:'POST',headers:{apikey:CFG.key,'Content-Type':'application/json'},body:JSON.stringify({email:em,password:pw})});
       const j=await r.json().catch(()=>({}));
       if(!r.ok)throw Error(r.status===400?'That email and password don’t match. Please try again.':'Could not sign in right now. Please try again.');
-      account(await call({action:'my_account'},j.access_token));
+      TOKEN=j.access_token;account(await call({action:'my_account'},TOKEN));
     }catch(err){msg.textContent=err.message;b.disabled=false;b.textContent='Sign in'}};
 }
 
@@ -221,7 +221,20 @@ function account(a){
   app.innerHTML=`<div class="box done"><h1 style="font-size:clamp(24px,5vw,34px)">${who} profile</h1><span class="no">${esc(a.memberNo)}</span>
   ${a.complete?`<p>The full profile, photos and ID have been received. Our team reviews every profile personally and will contact you about suitable matches.</p><p class="hint">To update anything, WhatsApp or call <a href="https://wa.me/17058058181" target="_blank" rel="noopener">705-805-8181</a>.</p>`
   :`<p>The account is set up, but photos and ID haven’t been added yet. Finish the profile so our team can start looking for matches.</p><a class="btn pri" href="register.html?t=${encodeURIComponent(a.token)}">Continue to full profile</a>`}
+  ${a.balance>0&&a.cards?`<div class="box" style="text-align:left;margin-top:6px"><h2 style="font-size:22px;text-align:center">Pay by card</h2>
+    <p style="margin:0;text-align:center">Membership balance: <b>$${a.balance.toFixed(2)}</b></p>
+    <label>Amount to pay (CAD)<input id="pamt" inputmode="decimal" value="${a.balance.toFixed(2)}"></label>
+    <p class="err" id="pmsg" role="alert" style="margin:0"></p>
+    <button class="btn pri" id="pgo">Pay by card</button>
+    <p class="hint" style="text-align:center">Visa, Mastercard, debit card, Apple Pay or Google Pay. You pay on Stripe’s secure page; the bureau never sees your card number.</p></div>`
+  :a.balance===0?'<p class="hint">Membership fee: paid in full. Thank you!</p>':''}
   <p class="hint"><a href="create-profile.html">Sign out</a></p></div>`;
+  const pg=document.getElementById('pgo');
+  if(pg)pg.onclick=async()=>{const m=document.getElementById('pmsg');const v=document.getElementById('pamt').value.replace(/[$,\s]/g,'');
+    if(!/^\d+(\.\d{1,2})?$/.test(v)||+v<1){m.textContent='Enter an amount like 500 or 249.99';return}
+    if(+v>a.balance+1e-9){m.textContent='That is more than your balance of $'+a.balance.toFixed(2);return}
+    pg.disabled=true;pg.textContent='Opening secure payment…';m.textContent='';
+    try{location.href=(await call({action:'pay_start',amount:v},TOKEN)).url}catch(e){m.textContent=e.message;pg.disabled=false;pg.textContent='Pay by card'}};
 }
 
 function wire(){
