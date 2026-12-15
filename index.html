@@ -101,6 +101,46 @@ dd a{color:var(--ink)}
 .soc svg,.soci svg{width:22px;height:22px;flex:none}
 .soci{display:flex;gap:10px}
 .soci a{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%}
+#aiFab{position:fixed;right:18px;bottom:18px;z-index:60;display:flex;align-items:center;gap:8px;height:56px;padding:0 20px 0 16px;border:0;border-radius:999px;cursor:pointer;font:700 16px Inter,system-ui,sans-serif;color:#1a1206;background:linear-gradient(135deg,var(--gold2),var(--gold) 55%,#b9811f);box-shadow:0 8px 28px rgba(226,176,74,.45),0 0 0 0 rgba(226,176,74,.6);animation:aiPulse 2.6s infinite}
+#aiFab svg{width:24px;height:24px;fill:currentColor}
+@keyframes aiPulse{0%{box-shadow:0 8px 28px rgba(226,176,74,.45),0 0 0 0 rgba(226,176,74,.55)}70%{box-shadow:0 8px 28px rgba(226,176,74,.45),0 0 0 16px rgba(226,176,74,0)}100%{box-shadow:0 8px 28px rgba(226,176,74,.45),0 0 0 0 rgba(226,176,74,0)}}
+@media (prefers-reduced-motion:reduce){#aiFab{animation:none}}
+#aiBox{position:fixed;right:18px;bottom:86px;z-index:61;width:min(380px,calc(100vw - 24px));height:min(560px,calc(100vh - 110px));display:flex;flex-direction:column;background:#14100b;border:1px solid rgba(226,176,74,.45);border-radius:20px;box-shadow:0 20px 60px rgba(0,0,0,.6);overflow:hidden;color:#f3ead8}
+#aiBox[hidden]{display:none}
+#aiBox header{display:flex;align-items:center;gap:10px;padding:12px 14px;background:linear-gradient(135deg,#2a1a07,#1a1108);border-bottom:1px solid rgba(226,176,74,.3)}
+#aiBox header img{width:38px;height:38px;border-radius:50%}
+#aiBox header div{flex:1;line-height:1.25}
+#aiBox header b{color:var(--gold2);font-size:15px}
+#aiBox header small{display:block;color:#bfb39b;font-size:12px}
+#aiBox header i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#35d07f;margin-right:6px;vertical-align:1px}
+#aiX{background:none;border:0;color:#f3ead8;font-size:28px;line-height:1;width:44px;height:44px;cursor:pointer}
+#aiLog{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+#aiLog .m{max-width:86%;padding:10px 13px;border-radius:16px;font-size:15px;line-height:1.45;white-space:normal;word-wrap:break-word}
+#aiLog .assistant{align-self:flex-start;background:#241b10;border:1px solid rgba(226,176,74,.22);border-bottom-left-radius:4px}
+#aiLog .user{align-self:flex-end;background:var(--gold);color:#1a1206;border-bottom-right-radius:4px}
+#aiLog a{color:var(--gold2)}
+#aiLog .typing span{display:inline-block;width:7px;height:7px;margin:0 2px;border-radius:50%;background:var(--gold);animation:aiDot 1s infinite}
+#aiLog .typing span:nth-child(2){animation-delay:.15s}#aiLog .typing span:nth-child(3){animation-delay:.3s}
+@keyframes aiDot{0%,80%,100%{opacity:.25}40%{opacity:1}}
+#aiChips{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 10px}
+#aiChips[hidden]{display:none}
+#aiChips button{border:1px solid rgba(226,176,74,.5);background:transparent;color:var(--gold2);border-radius:999px;padding:7px 12px;font-size:13px;cursor:pointer;min-height:34px}
+#aiForm{display:flex;gap:8px;padding:10px 12px;border-top:1px solid rgba(226,176,74,.2)}
+#aiIn{flex:1;min-width:0;background:#0b0907;border:1px solid rgba(226,176,74,.35);border-radius:999px;color:#f3ead8;padding:0 16px;height:44px;font-size:16px}
+#aiForm button{width:44px;height:44px;border-radius:50%;border:0;background:var(--gold);cursor:pointer;display:grid;place-items:center}
+#aiForm svg{width:20px;height:20px;fill:#1a1206}
+.aiNote{margin:0;padding:0 14px 10px;font-size:11.5px;color:#9b917e}
+.aiNote a{color:#bfb39b}
+@media (max-width:520px){#aiBox{right:0;left:0;bottom:0;width:100%;height:100dvh;border-radius:0}body.aiOpen #aiFab{display:none}#aiFab span{display:none}#aiFab{padding:0;width:58px;justify-content:center}}
+.aiband{background:radial-gradient(ellipse at 20% 0%,rgba(226,176,74,.14),transparent 60%),#0f0c08;border-top:1px solid var(--line)}
+.aiband .wrap{display:grid;grid-template-columns:1.2fr 1fr;gap:28px;align-items:center}
+.aiband ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:8px}
+.aiband li:before{content:"✦ ";color:var(--gold)}
+.aidemo{background:#14100b;border:1px solid rgba(226,176,74,.35);border-radius:18px;padding:16px;display:grid;gap:10px;font-size:15px}
+.aidemo p{margin:0;padding:10px 13px;border-radius:14px;max-width:88%}
+.aidemo .u{justify-self:end;background:var(--gold);color:#1a1206}
+.aidemo .a{background:#241b10;border:1px solid rgba(226,176,74,.22)}
+@media (max-width:820px){.aiband .wrap{grid-template-columns:1fr}}
 footer{border-top:3px solid var(--red);background:#000;color:var(--mute);font-size:14px}
 footer .wrap{padding:22px max(5vw,16px);display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center}
 footer a{color:var(--mute)}
@@ -129,7 +169,7 @@ footer .r{margin-left:auto;display:flex;gap:18px}
     <p class="lead">Best Marriage Bureau helps individuals and families find a suitable match in Brampton, Mississauga, Toronto, across Canada, the USA, India, Punjab and around the world. We are genuine and honest: we never play with people’s emotions.</p>
     <div class="btns">
       <a class="btn pri" id="ctaWa" href="https://wa.me/17058058181?text=Hello%2C%20I%20would%20like%20to%20register%20with%20Best%20Marriage%20Bureau." target="_blank" rel="noopener">Register on WhatsApp</a>
-      <a class="btn" href="tel:+17058058181">Call 705-805-8181</a>
+      <a class="btn" href="#" data-ai>✦ Ask our AI assistant</a>
     </div>
     <ul class="facts"><li>Every profile ID-verified</li><li>Your details stay private</li><li>Canada, USA, India and worldwide</li></ul>
   </div>
@@ -214,6 +254,26 @@ footer .r{margin-left:auto;display:flex;gap:18px}
   <div class="areas" id="ar"></div>
 </div></section>
 
+<section class="band aiband" id="ai"><div class="wrap">
+  <div>
+    <h2>Smart matchmaking, with a personal touch</h2>
+    <p class="lead">We combine modern AI technology with real, experienced matchmakers. Technology helps us work faster and more carefully; people make every decision.</p>
+    <ul>
+      <li>AI assistant that answers your questions 24/7, in English, Punjabi or Hindi</li>
+      <li>AI-assisted matching that checks both sides' requirements, not just one</li>
+      <li>Secure online registration with ID verification and photo quality checks</li>
+      <li>Your private details are never shared without your permission</li>
+    </ul>
+    <div class="btns"><a class="btn pri" href="#" data-ai>✦ Chat with our AI assistant</a></div>
+  </div>
+  <div class="aidemo" aria-hidden="true">
+    <p class="u">Do you have matches for families in Brampton and the USA?</p>
+    <p class="a">Yes! We serve Brampton, the whole GTA, all of Canada, the USA, India and worldwide. WhatsApp us on 705-805-8181 to start your registration. 🙏</p>
+    <p class="u">ਕੀ ਮੇਰੀਆਂ ਫੋਟੋਆਂ ਸੁਰੱਖਿਅਤ ਰਹਿਣਗੀਆਂ?</p>
+    <p class="a">ਹਾਂ ਜੀ, ਤੁਹਾਡੀਆਂ ਫੋਟੋਆਂ ਸਿਰਫ਼ ਤੁਹਾਡੀ ਇਜਾਜ਼ਤ ਨਾਲ ਹੀ ਢੁਕਵੇਂ ਰਿਸ਼ਤਿਆਂ ਨਾਲ ਸਾਂਝੀਆਂ ਕੀਤੀਆਂ ਜਾਂਦੀਆਂ ਹਨ।</p>
+  </div>
+</div></section>
+
 <section class="band" id="packages"><div class="wrap">
   <h2>Membership packages</h2>
   <p class="lead">Choose the level of support that suits you. Contact us for current prices and what each package includes.</p>
@@ -266,6 +326,40 @@ const A=[
  {n:'Worldwide',t:'The UK, Australia, New Zealand, Europe, the Gulf and anywhere our families live.'}];
 document.getElementById('ar').innerHTML=A.map(a=>`<div class="ar"><h3>${a.n}</h3><p>${a.t}</p></div>`).join('');
 document.getElementById('yr').textContent=new Date().getFullYear();
+}
+</script>
+<!-- AI assistant -->
+<button id="aiFab" type="button" aria-label="Ask our AI assistant" aria-controls="aiBox" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8zM19 14l.9 2.6 2.6.9-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9zM5 15l.7 1.8 1.8.7-1.8.7L5 20l-.7-1.8-1.8-.7 1.8-.7z"/></svg><span>Ask AI</span></button>
+<section id="aiBox" role="dialog" aria-label="Best Marriage Bureau AI assistant" hidden>
+  <header><img src="logo.jpg" alt=""><div><b>BMB AI Assistant</b><small><i></i>Online 24/7 · English · ਪੰਜਾਬੀ · हिन्दी</small></div><button type="button" id="aiX" aria-label="Close">×</button></header>
+  <div id="aiLog" aria-live="polite"></div>
+  <div id="aiChips"></div>
+  <form id="aiForm" autocomplete="off"><input id="aiIn" maxlength="500" placeholder="Type your question…" aria-label="Your question"><button aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20l18-8L3 4v6l12 2-12 2z"/></svg></button></form>
+  <p class="aiNote">AI answers can be wrong. Please don't share ID or payment details here. For anything important, WhatsApp <a href="https://wa.me/17058058181" target="_blank" rel="noopener">705-805-8181</a>.</p>
+</section>
+<script>
+{
+const URL_='https://hcthxebvafsrpebbsmvw.supabase.co/functions/v1/bmb',KEY='sb_publishable_wF0GGlgsDCxZyZeNi99a3g_6_8b_6QK';
+const fab=document.getElementById('aiFab'),box=document.getElementById('aiBox'),log=document.getElementById('aiLog'),form=document.getElementById('aiForm'),inp=document.getElementById('aiIn'),chips=document.getElementById('aiChips');
+const hist=[];let busy=false;
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/(705-805-8181)/g,'<a href="https://wa.me/17058058181" target="_blank" rel="noopener">$1</a>').replace(/\n/g,'<br>');
+function add(role,text){const d=document.createElement('div');d.className='m '+role;d.innerHTML=fmt(text);log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
+function open_(){box.hidden=false;fab.setAttribute('aria-expanded','true');document.body.classList.add('aiOpen');if(!log.children.length){add('assistant','Sat Sri Akal! 🙏 I am the Best Marriage Bureau AI assistant. Ask me anything about our matchmaking services, how registration works, or the areas we serve. You can write in English, Punjabi or Hindi.');}
+ setTimeout(()=>inp.focus(),50)}
+function close_(){box.hidden=true;fab.setAttribute('aria-expanded','false');document.body.classList.remove('aiOpen')}
+fab.onclick=()=>box.hidden?open_():close_();
+document.getElementById('aiX').onclick=close_;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden)close_()});
+document.querySelectorAll('[data-ai]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();open_()}));
+['How does registration work?','Do you serve Brampton and the USA?','ਫੀਸ ਕਿੰਨੀ ਹੈ?','क्या मेरी जानकारी सुरक्षित है?'].forEach(q=>{const b=document.createElement('button');b.type='button';b.textContent=q;b.onclick=()=>ask(q);chips.appendChild(b)});
+async function ask(q){q=q.trim();if(!q||busy)return;busy=true;chips.hidden=true;add('user',q);hist.push({role:'user',content:q});inp.value='';
+ const t=add('assistant typing','');t.innerHTML='<span></span><span></span><span></span>';
+ try{const r=await fetch(URL_,{method:'POST',headers:{'Content-Type':'application/json',apikey:KEY},body:JSON.stringify({action:'chat',messages:hist.slice(-12)})});const j=await r.json().catch(()=>({}));
+  if(!r.ok||!j.reply)throw 0;t.className='m assistant';t.innerHTML=fmt(j.reply);hist.push({role:'assistant',content:j.reply});}
+ catch(e){t.className='m assistant';t.innerHTML=fmt('Sorry, I could not answer just now. Please WhatsApp or call us on 705-805-8181.');hist.pop();}
+ log.scrollTop=log.scrollHeight;busy=false;inp.focus()}
+form.onsubmit=e=>{e.preventDefault();ask(inp.value)};
 }
 </script>
 </body>
