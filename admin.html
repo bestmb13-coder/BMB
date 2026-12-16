@@ -210,7 +210,7 @@ async function load(){
     rest('members','select=*&order=created_at.desc'),rest('member_files','select=*'),rest('payments','select=*&order=received_at.desc'),
     rest('notes','select=*&order=created_at.desc'),rest('invites','select=*&order=created_at.desc&limit=300'),
     rest('reminders','select=*&order=due_date.asc&status=eq.Queued'),rest('match_suggestions','select=*&status=neq.Dismissed'),rest('staff','select=*'),rest('consent_records','select=*&order=signed_at.desc').catch(()=>[])]);
-  D={members,files,payments,notes,invites,reminders,sugg,staff,consents};window.__bmbConsents=consents;window.__bmbMembers=members;
+  D={members,files,payments,notes,invites,reminders,sugg,staff,consents};window.__bmbConsents=consents;window.__bmbMembers=members;window.__bmbInvites=invites;
   me.owner=staff.some(s=>s.email===sess.email.toLowerCase()&&s.role==='owner');
   await sign(members.map(m=>filesOf(m.id,'photo')[0]?.path).filter(Boolean)).catch(()=>{});
   if(window.BMBbookingsBadge)window.BMBbookingsBadge(BRIDGE);
@@ -407,7 +407,8 @@ async function profile(c){
 
   <div class="secs">
   <div class="sec"><h3>Identity & consent</h3>
-   <dl><dt>ID type</dt><dd>${esc(c.id_type||'—')}</dd><dt>ID image</dt><dd>${idf?'On file':'None'}</dd><dt>ID status</dt><dd><b>${esc(c.id_status)}</b></dd><dt>Photo sharing</dt><dd>${c.share_consent?'Authorized '+esc(fdt(c.consent?.share_at))+' ('+esc(c.consent?.share_method||'')+')':'Not authorized'+(c.consent?.share_withdrawn_at?' — withdrawn '+esc(fdt(c.consent.share_withdrawn_at)):'')}</dd><dt>Registered</dt><dd>${esc(fdt(c.created_at))} · ${esc(c.source||'')}</dd><dt>Signed consent</dt><dd>${(()=>{const r=(D.consents||[]).find(x=>x.member_id===c.id);if(r)return `Saved permanently ${esc(fdt(r.signed_at))} <button class="sm" data-cr="${esc(r.id)}">View / print</button>`;const k=c.consent||{};return k.terms_at||k.signup_at?`Signed online ${esc(fdt(k.terms_at||k.signup_at))} <button class="sm" data-crm="${esc(c.id)}">View / print</button>`:'No online record (registered in person: keep the signed paper form)'})()}</dd></dl>
+   <dl><dt>ID type</dt><dd>${esc(c.id_type||'—')}</dd><dt>ID image</dt><dd>${idf?'On file':'None'}</dd><dt>ID status</dt><dd><b>${esc(c.id_status)}</b></dd><dt>Photo sharing</dt><dd>${c.share_consent?'Authorized '+esc(fdt(c.consent?.share_at))+' ('+esc(c.consent?.share_method||'')+')':'Not authorized'+(c.consent?.share_withdrawn_at?' — withdrawn '+esc(fdt(c.consent.share_withdrawn_at)):'')}</dd><dt>Registered</dt><dd>${esc(fdt(c.created_at))} · ${esc(c.source||'')}</dd><dt>Signed consent</dt><dd>${(()=>{const r=(D.consents||[]).find(x=>x.member_id===c.id);const asst=(D.invites||[]).find(i=>i.member_id===c.id&&(i.created_by||'').startsWith(ASSIST));const by=asst?`<br><span class="meta">${esc(asst.created_by)}</span>`:'';
+   if(r)return `Saved permanently ${esc(fdt(r.signed_at))} <button class="sm" data-cr="${esc(r.id)}">View / print</button>${by}`;const k=c.consent||{};return k.terms_at||k.signup_at?`Signed online ${esc(fdt(k.terms_at||k.signup_at))} <button class="sm" data-crm="${esc(c.id)}">View / print</button>`:'No online record (registered in person: keep the signed paper form)'})()}</dd></dl>
    <div class="bar" style="margin-top:10px">${idf?`<button class="sm" id="vid">View ID</button><button class="sm" data-ids="Verified">Mark verified</button><button class="sm" data-ids="Rejected">Mark rejected</button><button class="sm ghost" id="delid">Delete ID image</button>`:''}${c.share_consent?'<button class="sm ghost" data-share="0">Withdraw sharing consent</button>':'<button class="sm" data-share="1">Record signed sharing consent</button>'}</div>
    ${idf?'':`<div class="fg" style="margin-top:6px"><label>ID type<select id="upT">${opt(IDT,'','Choose…')}</select></label><label>ID image (walk-in)<input type="file" id="upF" accept="image/*"></label><label class="agree wide"><input type="checkbox" id="upC"> Client consented in person to ID verification and storage</label><div><button class="sm pri" id="upGo">Upload ID</button></div></div>`}</div>
   <div class="sec ai"><h3>AI image check</h3>${chk?`<p>${chk.needs_attention?'<span class="tag r">Needs attention</span>':'<span class="tag g">No problems found</span>'} <span class="meta">${esc(fdt(c.ai_check_at))}</span></p><p>${esc(chk.summary||'')}</p>
@@ -520,6 +521,26 @@ async function matches(c){
 }
 
 // ---------- invites ----------
+function newClientChoice(){
+  dialog(`<h3>New client</h3>
+   <button class="pri" id="ncFull" style="justify-content:flex-start;text-align:start;padding:10px 14px;min-height:64px;display:block"><b>Fill in the full registration with the client</b><br><span style="font-weight:400;font-size:14px">For clients who need help, for example with English. Opens the same form clients use: profile, 5 photos, ID and the consent boxes. Their signed consent form is saved.</span></button>
+   <button id="ncQuick" style="justify-content:flex-start;text-align:start;padding:10px 14px;min-height:64px;display:block"><b>Quick entry (details only)</b><br><span style="font-weight:400;font-size:14px;color:var(--mute)">Type in the details now; add photos, ID and consent later from the client page.</span></button>
+   <button class="ghost" data-close>Cancel</button>`,(b,close)=>{
+    b.querySelector('#ncQuick').onclick=()=>{close();go({v:'edit'})};
+    b.querySelector('#ncFull').onclick=()=>{close();assistedDialog()}})}
+function assistedDialog(){
+  dialog(`<h3>Fill in the registration with the client</h3>
+   <p class="meta" style="margin:0">The form opens in a new tab on this computer. Have the client's 5 photos and government photo ID ready (you can take them with this device's camera or upload them). Read each consent box to the client in their language before ticking it.</p>
+   <label>Client name<input id="asN" placeholder="e.g. Harleen Gill"></label><label>Phone (WhatsApp)<input id="asP" type="tel"></label><label>Email (optional)<input id="asE" type="email"></label>
+   <p class="n" id="asErr" style="margin:0"></p><div class="bar" style="margin:0"><button class="pri" id="asGo">Open the form</button><button data-close>Cancel</button></div>`,(b,close)=>{
+    b.querySelector('#asGo').onclick=e=>{const nm=b.querySelector('#asN').value.trim(),ph=b.querySelector('#asP').value.trim(),em=b.querySelector('#asE').value.trim();
+      if(!nm){b.querySelector('#asErr').textContent='Enter the client’s name';return}
+      const w=window.open('about:blank','_blank');
+      withBusy(e.target,async()=>{try{const i=await rpc('create_invite',{p_name:nm,p_phone:ph||null,p_email:em||null});
+        await patch('invites',i.token,{created_by:ASSIST+sess.email},'token').catch(()=>{});
+        const link=regUrl(i.token)+'&staff=1';if(w)w.location.href=link;else location.href=link;
+        close();toast('Form opened in a new tab. The client appears in Clients once it is submitted.');D.invites=await rest('invites','select=*&order=created_at.desc&limit=300')}catch(err){if(w)w.close();throw err}})}})}
+const ASSIST='Filled in at the office with the client by ';
 function regUrl(tok){return new URL('register.html?t='+tok,location.href).href}
 function inviteMsg(nm,link){return `Hello ${nm||''}, thank you for choosing Best Marriage Bureau. Please complete your private registration here (you will need 5 recent photos and a government photo ID): ${link}  This link is just for you and expires in 14 days.  Questions: 705-805-8181`}
 function invites(){
@@ -561,7 +582,7 @@ function settings(){
 const BRIDGE={api,fresh,CFG,esc,toast,dialog,confirmBox,withBusy,sess:()=>sess,view:()=>view.v,members:()=>D.members,openClient:id=>go({v:'profile',id})};
 
 // ---------- boot ----------
-document.getElementById('nav').onclick=async e=>{const b=e.target.closest('[data-go]');if(!b)return;const g=b.dataset.go;view=g==='new'?{v:'edit'}:{v:g};if(g!=='new'){b.disabled=true;try{await load()}catch(err){toast(err.message)}finally{b.disabled=false}}render()};
+document.getElementById('nav').onclick=async e=>{const b=e.target.closest('[data-go]');if(!b)return;const g=b.dataset.go;if(g==='new')return newClientChoice();view={v:g};if(g!=='new'){b.disabled=true;try{await load()}catch(err){toast(err.message)}finally{b.disabled=false}}render()};
 document.body.addEventListener('click',e=>{const b=e.target.closest('main [data-go]');if(b)go({v:b.dataset.go})});
 document.getElementById('signout').onclick=()=>{sess=null;store.set(null);showLogin('Signed out.')};
 const h=new URLSearchParams(location.hash.slice(1));
@@ -596,7 +617,7 @@ w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Consen
 <button onclick="print()">Print or save as PDF</button>
 <h1>Best Marriage Bureau: Client consent record</h1>
 <dl><dt>Client number</dt><dd>${E(r.member_no)}</dd><dt>Name</dt><dd>${E(r.full_name)}</dd><dt>Date of birth</dt><dd>${E(r.dob)}</dd><dt>Phone</dt><dd>${E(r.phone)}</dd><dt>Email</dt><dd>${E(r.email||'—')}</dd>
-<dt>Signed</dt><dd>${E(when)}</dd><dt>Method</dt><dd>${E(r.method)}</dd><dt>IP address</dt><dd>${E(r.ip||'—')}</dd><dt>Device</dt><dd>${E(r.user_agent||'—')}</dd>
+<dt>Signed</dt><dd>${E(when)}</dd><dt>Method</dt><dd>${E(r.method)}</dd>${(()=>{const i=(window.__bmbInvites||[]).find(x=>x.member_id&&x.member_id===r.member_id&&(x.created_by||'').startsWith('Filled in at the office'));return i?`<dt>Filled in by</dt><dd>${E(i.created_by)}. Staff confirmed they read each box to the client in a language the client understands.</dd>`:''})()}<dt>IP address</dt><dd>${E(r.ip||'—')}</dd><dt>Device</dt><dd>${E(r.user_agent||'—')}</dd>
 <dt>Privacy Policy</dt><dd>Version ${E(r.policy_version)} · ${E(r.policy_url)}</dd><dt>Record ID</dt><dd>${E(r.id)}</dd></dl>
 <h2 style="font-size:17px">What the client agreed to (exact wording)</h2><table>${rows}</table>
 <p class="n">${r.rebuilt?'Rebuilt from the consent dates saved on the client file when the client submitted the form. The client had to tick every box above to submit. IP address and device were not recorded for this client.':r.method&&r.method.startsWith('Website')?'Saved automatically when the client signed up on the website. This record is stored permanently and cannot be edited or deleted.':'Saved automatically when the client submitted the registration form through a personal invite link. This record is stored permanently and cannot be edited or deleted.'}</p></body></html>`);w.document.close()});
