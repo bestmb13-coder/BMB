@@ -93,6 +93,7 @@ async function call(body){const r=await fetch(CFG.url+'/functions/v1/bmb',{metho
 
 const app=document.getElementById('app');
 const token=new URLSearchParams(location.search).get('t')||'';
+const staffMode=new URLSearchParams(location.search).get('staff')==='1';
 let photos=[],idPhoto=null,busy=0;
 
 function noLink(){app.innerHTML=`<div class="sec done"><h2>Registration link needed</h2><p>This page only works with the personal link the bureau sends you. The link may have expired or already been used.</p><p>Please call or WhatsApp <b>705-805-8181</b> or email <b>bestmb13@gmail.com</b> for a new link.</p></div>`}
@@ -102,6 +103,7 @@ function form(inv){
   const forOther=inv.profileFor&&inv.profileFor!=='Myself';
   app.innerHTML=`<h2 style="font-size:clamp(24px,5vw,32px)">${forOther?esc(pre.first)+'’s profile':'Welcome'+(pre.first?', '+esc(pre.first):'')}</h2>
   ${inv.profileFor?`<p class="notice">Your account is set up. This is the last part: ${forOther?'fill in '+esc(pre.first)+'’s details below and add their photos and ID':'add your details, photos and ID'}.</p>`:''}
+  ${staffMode?'<div class="notice" style="border:1px solid var(--gold2);border-radius:10px;padding:10px 12px"><b>Bureau staff are filling in this form with the client.</b> Before ticking each consent box, read it to the client in a language they understand (Punjabi, Hindi or another) and tick it only if the client agrees.</div>':''}
   <p class="notice">Please complete ${forOther?'the':'your'} matrimonial profile. Fields marked <span class="req" style="color:var(--red2)">*</span> are required; everything else helps us find better matches. It takes about 10 minutes.</p>
   <form id="reg" novalidate>
   ${S.map(s=>`<div class="sec"><h3>${s.t}</h3><div class="fg">${s.f.map(f=>field(f,pre)).join('')}</div></div>`).join('')}
@@ -120,7 +122,7 @@ function form(inv){
   <div class="sec"><h3>Service notice <span class="req" style="color:var(--red2)">*</span></h3>
    <p class="notice">Best Marriage Bureau provides matchmaking and introduction services during the agreed membership period. Fees are for these services, not for a guaranteed match, engagement or marriage. We work hard for every client but cannot guarantee compatibility or a particular outcome. Please give accurate information and independently get to know any prospective partner before making decisions. Fees, payment, cancellation and refund terms are set out in the written service agreement you will receive, and nothing limits your rights under Ontario law.</p>
    <label class="agree"><input type="checkbox" id="terms"> <span>I have read this notice. I understand this registration is not a payment or a service contract.</span></label>
-   <label class="agree"><input type="checkbox" id="feeConsent"> <span><b>I understand that the registration fee is non-refundable once paid, including if I withdraw my consent, ask for my information to be deleted, or end my membership early.</b></span></label></div>
+   <label class="agree"><input type="checkbox" id="feeConsent"> <span><b>I understand that the registration fee is non-refundable once paid, including if I withdraw my consent, ask for my information to be deleted, or end my membership early.</b></span></label>${staffMode?'\n   <label class="agree"><input type="checkbox" id="staffRead"> <span><b>Staff:</b> I read and explained every box above to the client in a language they understand, and the client agreed to each one.</span></label>':''}</div>
   <p class="err" id="msg" role="alert"></p>
   <button class="pri" id="go">Submit registration</button>
   </form>`;
@@ -138,7 +140,7 @@ function form(inv){
     let problem=miss.length?'Please fill in: '+miss.map(k=>S[0].f.find(f=>f[0]===k)[1]).join(', '):
       photos.length!==PHOTOS?`Please add exactly ${PHOTOS} photos (you have ${photos.length}).`:
       !v('idType').value||!idPhoto?'Please choose your ID type and upload your ID image.':
-      !(v('idConsent').checked&&v('consent').checked&&v('shareConsent').checked&&v('terms').checked&&v('feeConsent').checked)?'Please tick all five consent boxes.':'';
+      !(v('idConsent').checked&&v('consent').checked&&v('shareConsent').checked&&v('terms').checked&&v('feeConsent').checked)?'Please tick all five consent boxes.':staffMode&&!v('staffRead').checked?'Staff: please confirm you explained the consent boxes to the client.':'';
     if(!problem){const d=new Date(data.dob+'T00:00');const n=new Date();let a=n.getFullYear()-d.getFullYear();if(n<new Date(n.getFullYear(),d.getMonth(),d.getDate()))a--;if(!(a>=18&&a<=100))problem='Please check your date of birth — applicants must be 18 or older.'}
     if(problem){msg.textContent=problem;msg.scrollIntoView({block:'center'});return}
     const go=v('go');go.disabled=true;go.textContent='Sending securely… please keep this page open';msg.textContent='';
