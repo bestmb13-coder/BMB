@@ -105,6 +105,19 @@ YouTube allows about 6 uploads a day through your own app, which covers 3 posts 
 
 ---
 
+## 4. Threads (uses the same Meta app)
+
+1. Your Instagram account must have a Threads profile (open the Threads app once with it).
+2. In https://developers.facebook.com/apps open the **BMB Poster** app → **Add use cases** → **Access the Threads API**.
+3. In that use case's **Settings**, paste the callback address above into **Redirect Callback URLs** (and also in the uninstall and delete callback boxes), then save.
+4. Under **Permissions**, add **threads_basic** and **threads_content_publish**.
+5. Under **App roles → Roles**, add your Threads account as a **Threads Tester**, then accept the invite in Threads (Settings → Account → Website permissions → Invites).
+6. Copy the **Threads app ID** and **Threads app secret** (from the use case's Settings) into Supabase as `THREADS_APP_ID` and `THREADS_APP_SECRET`.
+7. Run `supabase/upgrades/2026-12-16-threads.sql` once in the Supabase SQL editor.
+8. In the dashboard press **Connect** next to Threads.
+
+Threads shows up to 500 characters of text, so a longer caption is shortened there.
+
 ## Using it every day
 
 1. Dashboard → **Post videos**.

@@ -1,6 +1,6 @@
 // Best Marriage Bureau — "Post to all" server function.
 // Upload a video once in the staff dashboard; this posts it to Facebook (Page Reel), Instagram (Reel),
-// YouTube and TikTok through their official APIs, now or at a scheduled time.
+// YouTube, TikTok and Threads through their official APIs, now or at a scheduled time.
 //
 // Deploy as an Edge Function named "social" with "Verify JWT" turned OFF (it does its own sign-in checks,
 // and the platforms' sign-in pages must be able to return to /social/callback).
@@ -8,6 +8,7 @@
 //   META_APP_ID, META_APP_SECRET            Facebook Page + Instagram
 //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET  YouTube
 //   TIKTOK_CLIENT_KEY, TIKTOK_CLIENT_SECRET TikTok
+//   THREADS_APP_ID, THREADS_APP_SECRET      Threads (the Threads app ID and secret from the Meta app's Threads use case)
 //   optional: META_GRAPH_VERSION (default v26.0), TIKTOK_SCOPES
 // Platform keys and sign-in tokens never leave the server: they live in table social_accounts, which staff cannot read.
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
@@ -21,7 +22,8 @@ const CALLBACK = `${SB_URL}/functions/v1/social/callback`;
 const GRAPH = `https://graph.facebook.com/${Deno.env.get("META_GRAPH_VERSION") || "v26.0"}`;
 const DASHBOARD_HOSTS = ["bestmarriagebureau.ca", "www.bestmarriagebureau.ca", "bestmb13-coder.github.io"];
 const DEFAULT_DASHBOARD = "https://bestmarriagebureau.ca/admin.html";
-const PLATFORMS = ["facebook", "instagram", "youtube", "tiktok"] as const;
+const THREADS = "https://graph.threads.com";
+const PLATFORMS = ["facebook", "instagram", "youtube", "tiktok", "threads"] as const;
 type Platform = typeof PLATFORMS[number];
 const MB = 1024 * 1024;
 const TIME_BUDGET_MS = 100_000; // stay well inside the Edge Function time limit; unfinished work continues next minute
@@ -40,6 +42,7 @@ const configured = () => ({
   meta: !!(env("META_APP_ID") && env("META_APP_SECRET")),
   google: !!(env("GOOGLE_CLIENT_ID") && env("GOOGLE_CLIENT_SECRET")),
   tiktok: !!(env("TIKTOK_CLIENT_KEY") && env("TIKTOK_CLIENT_SECRET")),
+  threads: !!(env("THREADS_APP_ID") && env("THREADS_APP_SECRET")),
 });
 const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(24)), (b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -95,10 +98,11 @@ async function account(platform: Platform): Promise<Account> {
   if (!data) throw new UserError(`${label(platform)} is not connected. Connect it in the dashboard (Post videos → Connected channels).`);
   if (platform === "youtube" && expiresSoon(data)) return await refreshGoogle(data);
   if (platform === "tiktok" && expiresSoon(data)) return await refreshTikTok(data);
+  if (platform === "threads" && expiresSoon(data)) throw new UserError("Threads sign-in expired. Press Reconnect next to Threads.");
   return data;
 }
 const expiresSoon = (a: Account, mins = 5) => !!a.expires_at && new Date(a.expires_at).getTime() - Date.now() < mins * 60_000;
-const label = (p: string) => ({ facebook: "Facebook", instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok" } as Record<string, string>)[p] ?? p;
+const label = (p: string) => ({ facebook: "Facebook", instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok", threads: "Threads" } as Record<string, string>)[p] ?? p;
 const inSeconds = (s: unknown) => new Date(Date.now() + Number(s || 3600) * 1000).toISOString();
 
 async function refreshGoogle(a: Account): Promise<Account> {
@@ -120,6 +124,14 @@ async function refreshTikTok(a: Account): Promise<Account> {
   if (!j?.access_token) throw new UserError("TikTok sign-in expired. Press Reconnect next to TikTok.");
   const next = { ...a, access_token: j.access_token, expires_at: inSeconds(j.expires_in), refresh_token: j.refresh_token || a.refresh_token };
   await db.from("social_accounts").update({ access_token: next.access_token, expires_at: next.expires_at, refresh_token: next.refresh_token }).eq("platform", "tiktok");
+  return next;
+}
+
+// Threads long-lived sign-ins last 60 days and can be renewed once they are a day old.
+async function refreshThreads(a: Account): Promise<Account> {
+  const j = await call(`${THREADS}/refresh_access_token?` + form({ grant_type: "th_refresh_token", access_token: a.access_token }), {}, "Threads sign-in refresh");
+  const next = { ...a, access_token: j.access_token, expires_at: inSeconds(j.expires_in || 60 * 86400) };
+  await db.from("social_accounts").update({ access_token: next.access_token, expires_at: next.expires_at }).eq("platform", "threads");
   return next;
 }
 
@@ -153,6 +165,11 @@ async function connectUrl(provider: string, back: unknown, by: string) {
     url = "https://www.tiktok.com/v2/auth/authorize/?" + form({
       client_key: env("TIKTOK_CLIENT_KEY"), redirect_uri: CALLBACK, state, response_type: "code",
       scope: env("TIKTOK_SCOPES") || "user.info.basic,video.upload,video.publish",
+    });
+  } else if (provider === "threads") {
+    if (!c.threads) throw new UserError("Add THREADS_APP_ID and THREADS_APP_SECRET in Supabase first (see the setup guide).");
+    url = "https://threads.com/oauth/authorize?" + form({
+      client_id: env("THREADS_APP_ID"), redirect_uri: CALLBACK, state, response_type: "code", scope: "threads_basic,threads_content_publish",
     });
   } else throw new UserError("Unknown channel");
   await db.from("social_oauth").delete().lt("created_at", new Date(Date.now() - 3600_000).toISOString());
@@ -210,6 +227,14 @@ async function callback(req: Request): Promise<Response> {
         name = ci.creator_username ? "@" + ci.creator_username : ci.creator_nickname || name;
       } catch { /* name is optional */ }
       await saveAccount({ platform: "tiktok", account_id: t.open_id, account_name: name, access_token: t.access_token, refresh_token: t.refresh_token ?? null, expires_at: inSeconds(t.expires_in) }, st.created_by);
+    }
+    if (st.provider === "threads") {
+      const short = await call(`${THREADS}/oauth/access_token`, {
+        method: "POST", body: form({ client_id: env("THREADS_APP_ID"), client_secret: env("THREADS_APP_SECRET"), redirect_uri: CALLBACK, grant_type: "authorization_code", code }),
+      }, "Threads sign-in");
+      const long = await call(`${THREADS}/access_token?` + form({ grant_type: "th_exchange_token", client_secret: env("THREADS_APP_SECRET"), access_token: short.access_token }), {}, "Threads sign-in");
+      const me = await call(`${THREADS}/v1.0/me?` + form({ fields: "id,username", access_token: long.access_token }), {}, "Reading your Threads profile");
+      await saveAccount({ platform: "threads", account_id: String(me.id ?? short.user_id), account_name: me.username ? "@" + me.username : "Threads account", access_token: long.access_token, refresh_token: null, expires_at: inSeconds(long.expires_in || 60 * 86400) }, st.created_by);
     }
     await db.from("social_oauth").delete().eq("state", state);
     return done({ ok: st.provider });
@@ -433,6 +458,38 @@ async function stepTikTok(t: Target, post: Post, a: Account, deadline: number): 
   throw new Error("Unknown step " + t.step);
 }
 
+// Threads: a video post (up to 5 minutes). Threads allows 500 characters of text, so longer captions are shortened.
+const threadsText = (s: string) => {
+  const enc = new TextEncoder();
+  if (enc.encode(s).length <= 500) return s;
+  let out = "";
+  for (const ch of s) { if (enc.encode(out + ch + "…").length > 500) break; out += ch; }
+  return out.trimEnd() + "…";
+};
+async function stepThreads(t: Target, post: Post, a: Account): Promise<StepResult> {
+  const s = t.state;
+  const api = (path: string, params: Record<string, string>, what: string, method = "GET") =>
+    method === "POST" ? call(`${THREADS}/v1.0/${path}`, { method, body: form({ ...params, access_token: a.access_token }) }, what)
+      : call(`${THREADS}/v1.0/${path}?` + form({ ...params, access_token: a.access_token }), {}, what);
+  if (!t.step) {
+    const c = await api(`${a.account_id}/threads`, { media_type: "VIDEO", video_url: await videoUrl(post), text: threadsText(post.caption) }, "Threads upload", "POST");
+    return { step: "th_wait", state: { ...s, container: c.id, since: new Date().toISOString() }, wait: 30 };
+  }
+  if (t.step === "th_wait") {
+    const c = await api(String(s.container), { fields: "status,error_message" }, "Threads processing");
+    if (c.status === "ERROR" || c.status === "EXPIRED") throw new Error("Threads could not process the video: " + (c.error_message || c.status));
+    if (c.status !== "FINISHED" && c.status !== "PUBLISHED") {
+      if (tooLong(s.since, 60)) throw new Error("Threads took more than an hour to process the video");
+      return { wait: 30 };
+    }
+    const m = await api(`${a.account_id}/threads_publish`, { creation_id: String(s.container) }, "Threads publish", "POST");
+    let url: string | null = null;
+    try { url = (await api(String(m.id), { fields: "permalink" }, "Threads link")).permalink ?? null; } catch { /* link is optional */ }
+    return { done: { url } };
+  }
+  throw new Error("Unknown step " + t.step);
+}
+
 async function runTarget(t: Target, deadline: number) {
   const { data: post } = await db.from("social_posts").select("*").eq("id", t.post_id).maybeSingle();
   if (!post) return;
@@ -443,6 +500,7 @@ async function runTarget(t: Target, deadline: number) {
       const r = t.platform === "facebook" ? await stepFacebook(cur, post, a)
         : t.platform === "instagram" ? await stepInstagram(cur, post, a)
         : t.platform === "youtube" ? await stepYouTube(cur, post, a, deadline)
+        : t.platform === "threads" ? await stepThreads(cur, post, a)
         : await stepTikTok(cur, post, a, deadline);
       if (r.done) {
         await db.from("social_targets").update({
@@ -493,6 +551,8 @@ async function housekeeping() {
   }
   const { data: tt } = await db.from("social_accounts").select("*").eq("platform", "tiktok").maybeSingle();
   if (tt && configured().tiktok && expiresSoon(tt, 6 * 60)) await refreshTikTok(tt).catch((e) => console.error("tiktok refresh", e));
+  const { data: th } = await db.from("social_accounts").select("*").eq("platform", "threads").maybeSingle();
+  if (th && configured().threads && expiresSoon(th, 7 * 24 * 60)) await refreshThreads(th).catch((e) => console.error("threads refresh", e));
 }
 
 // ---------- staff actions ----------
