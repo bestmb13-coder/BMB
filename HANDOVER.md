@@ -11,6 +11,7 @@ No passwords or secret keys are included. Those stay in your own accounts.
 | Staff dashboard | Clients, payments, receipts, ID checks, AI biodata, matching, reminders, consent records | `admin.html` → https://bestmb13-coder.github.io/BMB/admin.html |
 | Client registration form | Personal invite link; 5 photos, ID, 4 required consents | `register.html` (opened from the link you send) |
 | Appointment booking | Visitors pick a free time on the website and leave their name and phone; staff confirm, cancel or add bookings and set opening hours on the dashboard's **Appointments** page | `book.js` (website section `#book`) + `bookings.js` (dashboard) |
+| Completed matches | When a couple is matched and both have paid in full, staff press **Mark match completed** on a profile. Both profiles close (status *Matched*) and move to the **Completed matches** page; they can be reopened | `admin.html` + `supabase/upgrades/2026-12-16-completed-matches.sql` |
 | Pay by card page | Clients pay their membership balance by Visa, Mastercard, debit card, Apple Pay or Google Pay (Stripe); payment and receipt are recorded in the dashboard automatically | `pay.html` → https://bestmarriagebureau.ca/pay.html |
 | Privacy policy | Public page linked from the form | `privacy.html` → https://bestmb13-coder.github.io/BMB/privacy.html |
 | Post videos | Upload a video once and post it to Facebook, Instagram, YouTube and TikTok, now or scheduled. Setup: `SOCIAL-SETUP.md` | `social.js` + Edge Function "social" (`supabase/functions/social/index.ts`) |
