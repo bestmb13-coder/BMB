@@ -2,8 +2,6 @@
 
 The **Post videos** page in your staff dashboard lets you upload a video once, write one caption, and post it to **Facebook, Instagram, YouTube and TikTok** with one button, right now or at a time you choose. It's your own tool, so there's no monthly fee.
 
-**Snapchat** stays by hand. Snapchat doesn't let outside tools post. After each post, press **Save for Snapchat** on the dashboard: it downloads the video and copies the caption, ready to post from your phone.
-
 Each platform needs a free "developer app" once, so it trusts your dashboard. This takes about an hour in total. After that you press **Connect** once per channel and never think about it again.
 
 Do the steps on a computer, signed in to the accounts that own your bureau's Page and channels.
@@ -114,7 +112,6 @@ YouTube allows about 6 uploads a day through your own app, which covers 3 posts 
 3. Tick the channels. They're all ticked by default once connected.
 4. **Post now**, or **Schedule** and press one of the **Next 9:00 am / 2:00 pm / 8:00 pm** buttons. You can change those usual times. You can schedule a whole week at once.
 5. The list below shows each channel turning **Posted**, with an **Open** link. If one fails, the reason shows underneath, with a **Retry** button.
-6. Press **Save for Snapchat** to download the video for Snapchat.
 
 **Tips for videos that work everywhere:** vertical (9:16), MP4, 1080×1920, between 3 and 90 seconds. Longer videos still post, but Facebook posts them as a normal video instead of a Reel, and YouTube as a normal video instead of a Short.
 
