@@ -59,6 +59,14 @@ main{max-width:1240px;margin:auto;padding:18px 16px 60px}
 .gal{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;border-radius:16px;border:1px solid var(--gold)}
 .gal>div{flex:0 0 100%;scroll-snap-align:start;aspect-ratio:4/5;background:#1d160d center/cover no-repeat;display:grid;place-items:center;font:700 80px Cinzel,serif;color:var(--gold);position:relative}
 .gal>div button{position:absolute;bottom:8px;right:8px}
+.gal>div[data-ph]{cursor:zoom-in}
+.lb{position:fixed;inset:0;background:#000;z-index:11;display:grid;grid-template-rows:minmax(0,1fr) auto}
+.lb img{width:100%;height:100%;object-fit:contain;user-select:none}
+.lbbar{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap;padding:10px;background:#000c}
+.lbbar span{color:var(--mute);font-size:14px}
+.lbnav{position:absolute;top:50%;transform:translateY(-50%);width:56px;height:72px;font-size:40px;background:#000a;border-color:#fff3}
+.lbnav.prev{left:12px}.lbnav.next{right:12px}
+.lbx{position:absolute;top:12px;right:12px}
 .hero h2{font-size:clamp(28px,4.5vw,42px)}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
 .facts div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px 12px}
@@ -314,12 +322,78 @@ function printReceipt(p,c){printDoc('Payment receipt',`<table><tr><td>Receipt no
 function val(c,[k,,type,,,w]){const v=w==='c'||w==='b'?c[k]:w==='r'?c.prefs?.[k]:c.profile?.[k];if(v==null||v===''||(Array.isArray(v)&&!v.length))return '';
   if(['income','pIncome','agreed_fee'].includes(k))return money(v);if(type==='date')return fdate(v)+(k==='dob'?' (age '+age(v)+')':'');return Array.isArray(v)?v.join(', '):String(v)}
 function biodataText(c){return c.ai_biodata||''}
+// ---------- full-screen photo viewer ----------
+const fileName=s=>String(s||'photo').replace(/[^\w\-]+/g,'-').replace(/^-+|-+$/g,'');
+async function downloadImage(src,fname){
+  try{const r=await fetch(src);if(!r.ok)throw Error();const u=URL.createObjectURL(await r.blob());const a=document.createElement('a');a.href=u;a.download=fname;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+  catch(e){const w=window.open(src+(src.includes('?')?'&':'?')+'download='+encodeURIComponent(fname),'_blank','noopener');if(!w)toast('Allow pop-ups to download the photo')}}
+function lightbox(items,start=0){
+  let i=start,wasFull=false;const d=document.createElement('div');d.className='lb';d.setAttribute('role','dialog');d.setAttribute('aria-modal','true');d.setAttribute('aria-label','Photo viewer');
+  d.innerHTML=`<img alt=""><button class="sm lbx" data-lb="x" aria-label="Close photo">Close ✕</button>${items.length>1?'<button class="lbnav prev" data-lb="p" aria-label="Previous photo">‹</button><button class="lbnav next" data-lb="n" aria-label="Next photo">›</button>':''}<div class="lbbar"><span data-n></span><button class="pri sm" data-lb="dl">Download photo</button><button class="sm" data-lb="x">Close</button></div>`;
+  const img=d.querySelector('img');
+  const show=()=>{img.src=items[i].src;img.alt=items[i].label;d.querySelector('[data-n]').textContent=items[i].label+(items.length>1?` · ${i+1} of ${items.length}`:'')};
+  const step=n=>{i=(i+n+items.length)%items.length;show()};
+  const key=e=>{if(e.key==='Escape')close();else if(e.key==='ArrowRight')step(1);else if(e.key==='ArrowLeft')step(-1)};
+  const fs=()=>{if(document.fullscreenElement===d)wasFull=true;else if(wasFull)close()};
+  function close(){if(!d.isConnected)return;document.removeEventListener('keydown',key);document.removeEventListener('fullscreenchange',fs);if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});d.remove();document.body.style.overflow=''}
+  d.onclick=e=>{const b=e.target.closest('[data-lb]');if(!b){if(e.target!==img)close();return}
+    const k=b.dataset.lb;if(k==='x')close();else if(k==='p')step(-1);else if(k==='n')step(1);else if(k==='dl')withBusy(b,()=>downloadImage(items[i].src,items[i].file))};
+  let sx=null;d.addEventListener('touchstart',e=>{sx=e.touches[0].clientX},{passive:true});d.addEventListener('touchend',e=>{if(sx==null||items.length<2)return;const dx=e.changedTouches[0].clientX-sx;sx=null;if(Math.abs(dx)>50)step(dx<0?1:-1)});
+  document.addEventListener('keydown',key);document.addEventListener('fullscreenchange',fs);document.body.style.overflow='hidden';
+  document.body.append(d);show();d.querySelector('[data-lb="dl"]').focus();
+  if(d.requestFullscreen)d.requestFullscreen().catch(()=>{});
+}
+
+// ---------- share a profile with another client ----------
+function shareSummary(c){const p=c.profile||{},a=age(c.dob),j=(...x)=>x.filter(Boolean).join(', ');
+  const rows=[['Gender',c.gender],['Age',a!=null?a+' years':''],['Height',p.height],['Marital status',p.marital],['Children',p.children],['Lives in',p.city],['Status in Canada',p.imm],['Originally from',j(p.hometown,p.origin)],['Education',j(p.edu,p.field)],['Occupation',p.job],['Religion',j(p.religion,p.community)],['Languages',p.language],['Diet',p.diet],['Drinks',p.drink],['Smokes',p.smoke],['Family',j(p.familyType&&p.familyType+' family',p.familyIn&&'lives in '+p.familyIn)],['Siblings',p.siblings]];
+  return `*${c.first_name||'Profile'}* (${c.member_no})\n`+rows.filter(r=>r[1]).map(r=>`${r[0]}: ${r[1]}`).join('\n')}
+function shareDialog(c,preset){
+  const ph=filesOf(c.id,'photo');
+  if(!(c.id_status==='Verified'&&c.share_consent===true))return dialog(`<h3>Share ${esc(c.first_name)}’s profile</h3><p>This profile cannot be shared yet. ${esc(c.first_name)} needs a <b>verified ID</b> and <b>signed photo-sharing consent</b> first (see “Identity &amp; consent” on the client page).</p><div class="bar"><button data-close>OK</button></div>`);
+  const sugg=D.sugg.filter(s=>s.member_id===c.id).sort((a,b)=>rank(b)-rank(a)),sIds=sugg.map(s=>s.other_id);
+  const pool=D.members.filter(o=>o.id!==c.id&&(o.phone||o.email)&&(!c.gender||!o.gender||o.gender!==c.gender));
+  const label=o=>[name(o),o.member_no,age(o.dob)!=null?age(o.dob)+' yrs':'',o.profile?.city].filter(Boolean).join(' · ');
+  const top=sIds.map(M).filter(o=>o&&pool.includes(o)),rest=pool.filter(o=>!sIds.includes(o.id)).sort((a,b)=>name(a).localeCompare(name(b)));
+  dialog(`<h3>Share ${esc(name(c))}’s profile</h3>
+   <p class="meta" style="margin:0">Send this profile to another client. Phone, email, address, last name and payment details are never included.</p>
+   <label>Send to<input type="search" id="shQ" placeholder="Type a name, client number or city"><select id="shTo" size="6">${top.length?`<optgroup label="Suggested matches">${top.map(o=>`<option value="${o.id}">${esc(label(o))}</option>`).join('')}</optgroup>`:''}<optgroup label="${top.length?'Other clients':'Clients'}">${rest.map(o=>`<option value="${o.id}">${esc(label(o))}</option>`).join('')}</optgroup></select></label>
+   ${ph.length?`<label class="agree"><input type="checkbox" id="shPh" checked> Add photo links to the message (they stop working after 7 days)</label>`:''}
+   <label>Message (you can edit it)<textarea id="shT" style="min-height:220px"></textarea></label>
+   ${c.ai_biodata?'<button class="sm ghost" id="shBio" type="button">Use the AI biodata text instead</button>':''}
+   <div class="bar" style="margin:0"><button class="pri" id="shWa">Send on WhatsApp</button><button id="shEm">Send by email</button>${navigator.canShare&&ph.length?'<button id="shNat">Share with photos…</button>':''}<button id="shCp">Copy text</button>${ph.length?'<button id="shDl">Download photos</button>':''}<button class="ghost" data-close>Close</button></div>
+   <p class="meta" id="shMsg" style="margin:0"></p>`,(b,close)=>{
+    const q=b.querySelector('#shQ'),sel=b.querySelector('#shTo'),ta=b.querySelector('#shT'),chk=b.querySelector('#shPh'),msg=b.querySelector('#shMsg');let links=null,base=shareSummary(c),logged=false;
+    if(preset&&sel.querySelector(`option[value="${preset}"]`))sel.value=preset;else if(sel.options.length)sel.selectedIndex=0;
+    const to=()=>M(sel.value);
+    async function photoLinks(){if(links)return links;const r=await api('/storage/v1/object/sign/client-files',{method:'POST',body:{expiresIn:7*86400,paths:ph.map(f=>f.path)}});links=(r||[]).filter(x=>x.signedURL).map(x=>CFG.url+'/storage/v1'+x.signedURL);return links}
+    async function build(){const o=to();let t=`Hello ${o?o.first_name:''}, Best Marriage Bureau has a profile that may suit you:\n\n${base}`;
+      if(chk&&chk.checked){try{const l=await photoLinks();t+='\n\nPhotos:\n'+l.map((u,n)=>`${n+1}. ${u}`).join('\n')}catch(e){msg.textContent='Could not make photo links: '+e.message}}
+      ta.value=t+'\n\nIf you would like to know more, please reply to this message. Contact details are shared only when both sides agree.\nBest Marriage Bureau · 705-805-8181';
+      const has=!!o;b.querySelector('#shWa').disabled=!(has&&o.phone);b.querySelector('#shEm').disabled=!(has&&o.email);
+      b.querySelector('#shWa').title=has&&!o.phone?'This client has no phone number':'';b.querySelector('#shEm').title=has&&!o.email?'This client has no email':''}
+    q.oninput=()=>{const s=q.value.trim().toLowerCase();for(const op of sel.options)op.hidden=!!s&&!op.textContent.toLowerCase().includes(s);const first=[...sel.options].find(x=>!x.hidden);if(first&&sel.selectedOptions[0]?.hidden){sel.value=first.value;build()}};
+    sel.onchange=build;if(chk)chk.onchange=build;
+    if(b.querySelector('#shBio'))b.querySelector('#shBio').onclick=e=>{base=c.ai_biodata;e.target.remove();build()};
+    async function log(how){const o=to();if(!o)return;try{await insert('notes',{member_id:c.id,body:`Profile shared with ${name(o)} (${o.member_no}) by ${how}`,created_by:sess.email});await insert('notes',{member_id:o.id,body:`Sent ${name(c)}’s profile (${c.member_no}) by ${how}`,created_by:sess.email});logged=true;msg.textContent=`Recorded in the notes of both ${c.first_name} and ${o.first_name}.`}catch(e){msg.textContent='Sent, but could not save the note: '+e.message}}
+    b.querySelector('#shWa').onclick=()=>{const o=to();if(!o?.phone)return toast('Choose a client with a phone number');const w=window.open(waLink(o.phone,ta.value),'_blank','noopener');if(!w)location.href=waLink(o.phone,ta.value);log('WhatsApp')};
+    b.querySelector('#shEm').onclick=()=>{const o=to();if(!o?.email)return toast('Choose a client with an email');location.href='mailto:'+encodeURIComponent(o.email)+'?subject='+encodeURIComponent('A profile for you from Best Marriage Bureau')+'&body='+encodeURIComponent(ta.value.replace(/\*/g,''));log('email')};
+    b.querySelector('#shCp').onclick=async()=>{try{await navigator.clipboard.writeText(ta.value);toast('Message copied')}catch(e){ta.select();toast('Press Ctrl+C to copy')}};
+    if(b.querySelector('#shDl'))b.querySelector('#shDl').onclick=e=>withBusy(e.target,async()=>{await sign(ph.map(f=>f.path));for(const [n,f] of ph.entries())await downloadImage(url(f.path),`${fileName(c.first_name)}-${c.member_no}-photo-${n+1}.jpg`)});
+    if(b.querySelector('#shNat'))b.querySelector('#shNat').onclick=e=>withBusy(e.target,async()=>{await sign(ph.map(f=>f.path));
+      const files=await Promise.all(ph.map(async(f,n)=>new File([await (await fetch(url(f.path))).blob()],`${fileName(c.first_name)}-${c.member_no}-${n+1}.jpg`,{type:'image/jpeg'})));
+      const text=ta.value;try{await navigator.clipboard.writeText(text)}catch(err){}
+      if(!navigator.canShare({files}))throw Error('This browser cannot share photos. Use “Download photos” instead.');
+      try{await navigator.share({files,text});log('phone/computer share (with photos)')}catch(err){if(err.name!=='AbortError')throw err}});
+    const done=b.parentElement;new MutationObserver((m,obs)=>{if(!done.isConnected){obs.disconnect();if(logged)reload()}}).observe(document.body,{childList:true});
+    build();
+  })}
 async function profile(c){
   const ph=filesOf(c.id,'photo'),idf=filesOf(c.id,'id')[0],pays=D.payments.filter(p=>p.member_id===c.id),notes=D.notes.filter(n=>n.member_id===c.id),a=age(c.dob),chk=c.ai_check;
   await sign(ph.map(f=>f.path)).catch(()=>{});
   const canShare=c.id_status==='Verified'&&c.share_consent===true;
-  app.innerHTML=`<div class="bar"><button class="ghost" data-go="home">← All clients</button><button class="pri" id="mt">Find matches</button><button id="ed">Edit profile</button><button id="ag">Print service agreement</button><button class="ghost" id="dl">Delete client</button></div>
-  <div class="hero"><div class="gal">${ph.length?ph.map(f=>`<div ${bgp(url(f.path))} role="img" aria-label="Photo ${f.position} of ${esc(name(c))}"><button class="sm ghost" data-delph="${f.id}" title="Delete this photo">Remove</button></div>`).join(''):`<div>${ini(c)}</div>`}</div>
+  app.innerHTML=`<div class="bar"><button class="ghost" data-go="home">← All clients</button><button class="pri" id="mt">Find matches</button><button id="shr">Share profile</button><button id="ed">Edit profile</button><button id="ag">Print service agreement</button><button class="ghost" id="dl">Delete client</button></div>
+  <div class="hero"><div class="gal">${ph.length?ph.map((f,i)=>`<div ${bgp(url(f.path))} data-ph="${i}" role="img" aria-label="Photo ${f.position} of ${esc(name(c))}" title="Double-click to see full screen"><button class="sm ghost" data-delph="${f.id}" title="Delete this photo">Remove</button></div>`).join(''):`<div>${ini(c)}</div>`}</div>
   <div><h2>${esc(name(c))}</h2><div class="tags"><span class="tag">${esc(c.member_no)}</span><span class="tag g">${esc(c.status)}</span>${eligible(c)?'<span class="tag g">In matching</span>':`<span class="tag r" title="${esc(why(c).join(', '))}">Not in matching</span>`}</div>
   <div class="meta" style="margin-top:6px">${esc([c.gender,a!=null?a+' yrs':'',c.profile?.height,c.profile?.city].filter(Boolean).join(' · '))}</div>
   ${eligible(c)?'':`<p class="meta">Not in matching yet: ${esc(why(c).join('; '))}.</p>`}
@@ -368,6 +442,9 @@ async function profile(c){
   };
   $('addph').onchange=e=>{const f=e.target.files[0];if(!f)return;withBusy(null,async()=>{const blob=await shrink(f);const path=c.id+'/photo-'+crypto.randomUUID()+'.jpg';await uploadFile(path,blob);await rpc('attach_file',{p_member:c.id,p_kind:'photo',p_path:path});toast('Photo added');await reload()})};
   $('ag').onclick=()=>printAgreement(c);
+  $('shr').onclick=()=>shareDialog(c);
+  const gal=app.querySelector('.gal');gal.ondblclick=e=>{const d=e.target.closest('[data-ph]');if(!d||e.target.closest('button'))return;e.preventDefault();
+    lightbox(ph.map((f,n)=>({src:url(f.path),label:`${name(c)} (${c.member_no}) photo ${n+1}`,file:`${fileName(name(c))}-${c.member_no}-photo-${n+1}.jpg`})),+d.dataset.ph)};
   $('feeBtn').onclick=()=>feeDialog(c);
 }
 function feeDialog(c){
@@ -429,12 +506,13 @@ async function matches(c){
    <div><h3 style="font-size:19px">${esc(name(o))} <span class="meta">${esc(o.member_no)}</span></h3><div class="meta">${esc([a!=null?a+' yrs':'',o.profile?.marital,o.profile?.city,o.profile?.job].filter(Boolean).join(' · '))}</div>
    ${s.ai_score!=null?`<div class="aibox" style="margin-top:6px"><b>AI:</b> ${esc(s.ai_summary||'')}${s.ai_concerns?`<br><span class="n">To discuss: ${esc(s.ai_concerns)}</span>`:''}</div>`:'<p class="meta" style="margin:4px 0">Not yet rated by AI.</p>'}
    <div class="why"><b class="meta">Fits ${esc(c.first_name)}’s wishes:</b>${chips(s.reasons?.fits_their_wishes,c.first_name)}</div><div class="why"><b class="meta">${esc(o.first_name)}’s wishes:</b>${chips(s.reasons?.their_fit,o.first_name)}</div>
-   <div class="bar" style="margin:8px 0 0"><button class="sm" data-open="${o.id}">View profile</button>${s.status==='Introduced'?'<span class="tag g">Introduced</span>':`<button class="sm" data-intro="${o.id}">Log introduction</button><button class="sm ghost" data-dis="${o.id}">Not suitable</button>`}<button class="sm" data-ai="${o.id}">AI explanation</button></div><p class="meta" id="ai-${o.id}"></p></div>
+   <div class="bar" style="margin:8px 0 0"><button class="sm" data-open="${o.id}">View profile</button>${s.status==='Introduced'?'<span class="tag g">Introduced</span>':`<button class="sm" data-intro="${o.id}">Log introduction</button><button class="sm ghost" data-dis="${o.id}">Not suitable</button>`}<button class="sm" data-ai="${o.id}">AI explanation</button><button class="sm" data-send="${o.id}" title="Send ${esc(o.first_name)}’s profile to ${esc(c.first_name)}">Send ${esc(o.first_name)}’s profile to ${esc(c.first_name)}</button></div><p class="meta" id="ai-${o.id}"></p></div>
    <div class="pct">${s.ai_score!=null?s.ai_score+'%<small>AI fit (both sides)</small>':(s.a_total+s.b_total?s.score+'%':'—')+'<small>rule checks met</small>'}${s.ai_score!=null&&s.a_total+s.b_total?`<small>${s.score}% rule checks</small>`:''}</div></div>`}).join('')||'<div class="empty">No suggestions yet. They appear once this client and others of the opposite gender are verified, consenting and on an active plan. Press “Recalculate now” after updating files.</div>'}`;
   document.getElementById('bk').onclick=()=>go({v:'profile',id:c.id});
   document.getElementById('rf').onclick=e=>withBusy(e.target,async()=>{const n=await rpc('refresh_matches');await load();toast(n+' pairs scored');matches(c)});
   document.getElementById('aim').onclick=e=>withBusy(e.target,async()=>{e.target.textContent='AI is reading the profiles…';await rpc('refresh_matches');const r=await fn('ai_match',{member_id:c.id});await load();toast(r.rated?r.rated+(r.rated===1?' match':' matches')+' rated by AI':'No eligible candidates to rate yet');matches(c)});
-  app.onclick=e=>{const b=e.target.closest('[data-open],[data-intro],[data-dis],[data-ai]');if(!b)return;
+  app.onclick=e=>{const b=e.target.closest('[data-open],[data-intro],[data-dis],[data-ai],[data-send]');if(!b)return;
+    if(b.dataset.send)return withBusy(b,async()=>{const o=M(b.dataset.send);await sign(filesOf(o.id,'photo').map(f=>f.path)).catch(()=>{});shareDialog(o,c.id)});
     if(b.dataset.open)return go({v:'profile',id:b.dataset.open});
     if(b.dataset.intro)return withBusy(b,async()=>{await rpc('log_introduction',{p_member:c.id,p_other:b.dataset.intro});toast('Introduction logged on both files');await load();matches(c)});
     if(b.dataset.dis)return withBusy(b,async()=>{await api(`/rest/v1/match_suggestions?member_id=eq.${c.id}&other_id=eq.${b.dataset.dis}`,{method:'PATCH',body:{status:'Dismissed'}});await load();matches(c)});
