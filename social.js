@@ -77,8 +77,7 @@
         <label class="wide">YouTube title (optional, up to 100 characters; the first line of the caption is used if empty)<input id="stitle" maxlength="100" value="${esc(d.title || '')}"></label>
       </div>
       <h3 style="margin-top:16px">Post to</h3>
-      <div class="chk" id="splat">${CH.map(c => { const a = connected(c.p); return `<label title="${a ? esc(a.name) : 'Not connected'}"><input type="checkbox" value="${c.p}" ${a ? '' : 'disabled'} ${a && d.platforms.includes(c.p) ? 'checked' : ''}> ${c.name}${a ? ` <span class="meta">${esc(a.name || '')}</span>` : ' <span class="meta">(not connected)</span>'}</label>` }).join('')}
-        <label title="Snapchat has no public posting tool"><input type="checkbox" disabled> Snapchat <span class="meta">(post by hand: use “Save for Snapchat” below)</span></label></div>
+      <div class="chk" id="splat">${CH.map(c => { const a = connected(c.p); return `<label title="${a ? esc(a.name) : 'Not connected'}"><input type="checkbox" value="${c.p}" ${a ? '' : 'disabled'} ${a && d.platforms.includes(c.p) ? 'checked' : ''}> ${c.name}${a ? ` <span class="meta">${esc(a.name || '')}</span>` : ' <span class="meta">(not connected)</span>'}</label>` }).join('')}</div>
       <div id="stt"></div>
       <h3 style="margin-top:16px">When</h3>
       <div class="chk"><label><input type="radio" name="swhen" value="now" ${d.when === 'now' ? 'checked' : ''}> Post now</label><label><input type="radio" name="swhen" value="later" ${d.when === 'later' ? 'checked' : ''}> Schedule</label></div>
@@ -100,7 +99,7 @@
         ? `<span class="bar" style="margin:0"><button class="sm" data-connect="${c.provider}">Reconnect</button><button class="sm ghost" data-disc="${c.p}">Disconnect</button></span>`
         : `<button class="sm pri" data-connect="${c.provider}">Connect</button>`;
       return `<div class="row"><div><b>${c.name}</b> ${a ? `<span class="tag g">Connected</span> <span class="meta">${esc(a.name || '')}</span>` : '<span class="meta">Not connected</span>'}</div>${action}</div>`;
-    }).join('') + `<div class="row"><div><b>Snapchat</b> <span class="meta">Snapchat doesn't let outside tools post, so this one stays by hand.</span></div></div>`;
+    }).join('');
   }
 
   function drawTikTok() {
@@ -143,7 +142,7 @@
         <div class="meta" style="white-space:pre-wrap;max-height:3.2em;overflow:hidden">${esc(p.caption || p.title || '')}</div>
         <div class="tags">${ts.map(t => `<span class="tag${ST[t.status]}" title="${esc(t.error || t.state?.note || '')}">${esc(name(t.platform))}: ${t.status === 'Posting' ? 'Posting…' : esc(t.status)}</span>${t.result_url ? ` <a class="sm" href="${esc(t.result_url)}" target="_blank" rel="noopener" style="color:var(--gold2);font-size:13px">Open</a>` : ''}${t.status === 'Failed' || t.status === 'Cancelled' ? ` <button type="button" class="sm ghost" data-retry="${t.id}">Retry</button>` : ''}`).join(' ')}</div>
         ${ts.filter(t => t.error || t.state?.note).map(t => `<div class="${t.error ? 'n' : 'meta'}" style="font-size:13px;margin-top:4px">${esc(name(t.platform))}: ${esc(t.error || t.state.note)}</div>`).join('')}
-      </div><div class="bar" style="margin:0">${p.video_path ? `<button type="button" class="sm" data-snap="${p.id}">Save for Snapchat</button>` : ''}${p.caption ? `<button type="button" class="sm ghost" data-copy="${p.id}">Copy caption</button>` : ''}${waiting && !busy ? `<button type="button" class="sm ghost" data-cancel="${p.id}">Cancel</button>` : ''}${!busy ? `<button type="button" class="sm ghost" data-del="${p.id}">Delete</button>` : ''}</div></div>`;
+      </div><div class="bar" style="margin:0">${p.caption ? `<button type="button" class="sm ghost" data-copy="${p.id}">Copy caption</button>` : ''}${waiting && !busy ? `<button type="button" class="sm ghost" data-cancel="${p.id}">Cancel</button>` : ''}${!busy ? `<button type="button" class="sm ghost" data-del="${p.id}">Delete</button>` : ''}</div></div>`;
     }).join('') : '<div class="empty">Nothing posted yet.</div>';
   }
 
@@ -193,13 +192,6 @@
       else if (d.cancel) B.confirmBox('Cancel this scheduled post on every channel?', 'Cancel post', () => B.withBusy(b, async () => { await sfn('cancel', { post_id: d.cancel }); await refresh() }));
       else if (d.del) B.confirmBox('Remove this post from the list and delete the stored video? Anything already posted stays on the channels.', 'Delete', () => B.withBusy(b, async () => { await sfn('delete', { post_id: d.del }); await refresh() }));
       else if (d.copy) { const p = posts.find(x => x.id === d.copy); navigator.clipboard?.writeText(p.caption).then(() => B.toast('Caption copied'), () => B.toast('Could not copy')) }
-      else if (d.snap) B.withBusy(b, async () => {
-        const p = posts.find(x => x.id === d.snap);
-        const r = await B.api('/storage/v1/object/sign/social-videos/' + p.video_path, { method: 'POST', body: { expiresIn: 600 } });
-        navigator.clipboard?.writeText(p.caption || '').catch(() => {});
-        const a = document.createElement('a'); a.href = B.CFG.url + '/storage/v1' + r.signedURL + '&download=' + encodeURIComponent(p.video_name || 'video.mp4'); document.body.append(a); a.click(); a.remove();
-        B.toast('Video downloading and caption copied. Open Snapchat on your phone to post it.');
-      });
     };
   }
   function nextSoonest() { return slots().map(nextSlot).sort((a, b) => a - b)[0] || new Date(Date.now() + 3600000) }
