@@ -129,7 +129,7 @@ footer{border-top:3px solid var(--red);background:#000;color:var(--mute);font-si
 {
 const CFG={url:'https://hcthxebvafsrpebbsmvw.supabase.co',key:'sb_publishable_wF0GGlgsDCxZyZeNi99a3g_6_8b_6QK'};
 const MAR=['Never married','Divorced','Widowed','Separated','Awaiting divorce'];
-const IMM=['Canadian citizen','Permanent resident','Work permit','Study permit','Visitor visa','Refugee claimant','Outside Canada'];
+const IMM=['Canadian citizen','Permanent resident','Work permit','Study permit','Visitor visa','Refugee claimant','Out of status','Outside Canada'];
 const EDU=['High school','Diploma / certificate','Bachelor','Master','Doctorate / professional'];
 const REL=['Sikh','Hindu','Muslim','Christian','Jain','Other'];
 const FS=['New','Active','On hold','Engaged','Married','Inactive'];
@@ -549,7 +549,7 @@ function invites(){
   <form class="sec" id="inf"><p class="meta" style="margin-top:0">Each client gets a personal, one-time link (valid 14 days). When they submit, their file appears here automatically with the next client number.</p>
   <div class="fg"><label>Client name<input id="in" required placeholder="e.g. Harleen Gill"></label><label>Phone (WhatsApp)<input id="ip" type="tel" placeholder="e.g. 416-555-0100"></label><label>Email (optional)<input id="ie" type="email"></label><div style="display:flex;align-items:end"><button class="pri" style="width:100%">Create link</button></div></div><div id="invout"></div></form>
   <div class="sec"><h3>Recent links</h3><div class="scroll"><table class="stack"><thead><tr><th>Name</th><th>Phone</th><th>Created</th><th>Expires</th><th>Status</th><th></th></tr></thead><tbody>
-  ${D.invites.map(i=>`<tr><td>${esc(i.for_name)}</td><td>${esc(i.phone||'')}</td><td>${esc(fdt(i.created_at))}</td><td>${esc(fdate(i.expires_at))}</td><td>${st(i)==='Used'&&M(i.member_id)?`<a href="#" data-open="${i.member_id}">${esc(M(i.member_id).member_no)}</a>`:esc(st(i))}</td><td>${st(i)==='Open'?`<button class="sm" data-copy="${esc(i.token)}">Copy link</button> <button class="sm ghost" data-cancel="${esc(i.token)}">Cancel</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6" class="meta">No links yet.</td></tr>'}</tbody></table></div></div>`;
+  ${D.invites.map(i=>`<tr><td>${esc(i.for_name)}</td><td>${esc(i.phone||'')}</td><td>${esc(fdt(i.created_at))}</td><td>${esc(fdate(i.expires_at))}</td><td>${st(i)==='Used'&&M(i.member_id)?`<a href="#" data-open="${i.member_id}">${esc(M(i.member_id).member_no)}</a>`:esc(st(i))}</td><td>${st(i)==='Open'?`<button class="sm" data-copy="${esc(i.token)}">Copy link</button> <button class="sm ghost" data-cancel="${esc(i.token)}">Cancel</button>`:`<button class="sm ghost" data-delinv="${esc(i.token)}" title="Remove this link from the list (does not delete any client file)">Delete</button>`}</td></tr>`).join('')||'<tr><td colspan="6" class="meta">No links yet.</td></tr>'}</tbody></table></div></div>`;
   const out=document.getElementById('invout');
   document.getElementById('inf').onsubmit=e=>{e.preventDefault();withBusy(e.submitter,async()=>{const nm=document.getElementById('in').value.trim(),ph=document.getElementById('ip').value.trim(),em=document.getElementById('ie').value.trim();
     const i=await rpc('create_invite',{p_name:nm,p_phone:ph||null,p_email:em||null});const link=regUrl(i.token),msg=inviteMsg(nm.split(' ')[0],link);
@@ -558,6 +558,7 @@ function invites(){
     D.invites=await rest('invites','select=*&order=created_at.desc&limit=300')})};
   app.onclick=async e=>{const t=e.target;if(t.dataset.copy){const i=D.invites.find(x=>x.token===t.dataset.copy);try{await navigator.clipboard.writeText(inviteMsg((i.for_name||'').split(' ')[0],regUrl(i.token)));toast('Message with link copied')}catch(err){toast('Copy blocked')}}
     if(t.dataset.cancel)withBusy(t,async()=>{await remove('invites','token=eq.'+encodeURIComponent(t.dataset.cancel));D.invites=await rest('invites','select=*&order=created_at.desc&limit=300');invites()});
+    if(t.dataset.delinv){const i=D.invites.find(x=>x.token===t.dataset.delinv);return confirmBox(`Delete the link for ${i?.for_name||'this client'} from this list?${i&&M(i.member_id)?' Their client file '+M(i.member_id).member_no+' is kept.':''}`,'Delete',()=>withBusy(t,async()=>{await remove('invites','token=eq.'+encodeURIComponent(t.dataset.delinv));D.invites=await rest('invites','select=*&order=created_at.desc&limit=300');toast('Link deleted');invites()}))}
     if(t.dataset.open){e.preventDefault();go({v:'profile',id:t.dataset.open})}};
 }
 
