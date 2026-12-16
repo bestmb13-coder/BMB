@@ -101,6 +101,37 @@ dd a{color:var(--ink)}
 .soc svg,.soci svg{width:22px;height:22px;flex:none}
 .soci{display:flex;gap:10px}
 .soci a{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%}
+#aiFab{position:fixed;right:18px;bottom:18px;z-index:60;display:flex;align-items:center;gap:8px;height:56px;padding:0 20px 0 16px;border:0;border-radius:999px;cursor:pointer;font:700 16px Inter,system-ui,sans-serif;color:#1a1206;background:linear-gradient(135deg,var(--gold2),var(--gold) 55%,#b9811f);box-shadow:0 8px 28px rgba(226,176,74,.45),0 0 0 0 rgba(226,176,74,.6);animation:aiPulse 2.6s infinite}
+#aiFab svg{width:24px;height:24px;fill:currentColor}
+@keyframes aiPulse{0%{box-shadow:0 8px 28px rgba(226,176,74,.45),0 0 0 0 rgba(226,176,74,.55)}70%{box-shadow:0 8px 28px rgba(226,176,74,.45),0 0 0 16px rgba(226,176,74,0)}100%{box-shadow:0 8px 28px rgba(226,176,74,.45),0 0 0 0 rgba(226,176,74,0)}}
+@media (prefers-reduced-motion:reduce){#aiFab{animation:none}}
+#aiBox{position:fixed;right:18px;bottom:86px;z-index:61;width:min(380px,calc(100vw - 24px));height:min(560px,calc(100vh - 110px));display:flex;flex-direction:column;background:#14100b;border:1px solid rgba(226,176,74,.45);border-radius:20px;box-shadow:0 20px 60px rgba(0,0,0,.6);overflow:hidden;color:#f3ead8}
+#aiBox[hidden]{display:none}
+#aiBox header{display:flex;align-items:center;gap:10px;padding:12px 14px;background:linear-gradient(135deg,#2a1a07,#1a1108);border-bottom:1px solid rgba(226,176,74,.3)}
+#aiBox header img{width:38px;height:38px;border-radius:50%}
+#aiBox header div{flex:1;line-height:1.25}
+#aiBox header b{color:var(--gold2);font-size:15px}
+#aiBox header small{display:block;color:#bfb39b;font-size:12px}
+#aiBox header i{display:inline-block;width:8px;height:8px;border-radius:50%;background:#35d07f;margin-right:6px;vertical-align:1px}
+#aiX{background:none;border:0;color:#f3ead8;font-size:28px;line-height:1;width:44px;height:44px;cursor:pointer}
+#aiLog{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
+#aiLog .m{max-width:86%;padding:10px 13px;border-radius:16px;font-size:15px;line-height:1.45;white-space:normal;word-wrap:break-word}
+#aiLog .assistant{align-self:flex-start;background:#241b10;border:1px solid rgba(226,176,74,.22);border-bottom-left-radius:4px}
+#aiLog .user{align-self:flex-end;background:var(--gold);color:#1a1206;border-bottom-right-radius:4px}
+#aiLog a{color:var(--gold2)}
+#aiLog .typing span{display:inline-block;width:7px;height:7px;margin:0 2px;border-radius:50%;background:var(--gold);animation:aiDot 1s infinite}
+#aiLog .typing span:nth-child(2){animation-delay:.15s}#aiLog .typing span:nth-child(3){animation-delay:.3s}
+@keyframes aiDot{0%,80%,100%{opacity:.25}40%{opacity:1}}
+#aiChips{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 10px}
+#aiChips[hidden]{display:none}
+#aiChips button{border:1px solid rgba(226,176,74,.5);background:transparent;color:var(--gold2);border-radius:999px;padding:7px 12px;font-size:13px;cursor:pointer;min-height:34px}
+#aiForm{display:flex;gap:8px;padding:10px 12px;border-top:1px solid rgba(226,176,74,.2)}
+#aiIn{flex:1;min-width:0;background:#0b0907;border:1px solid rgba(226,176,74,.35);border-radius:999px;color:#f3ead8;padding:0 16px;height:44px;font-size:16px}
+#aiForm button{width:44px;height:44px;border-radius:50%;border:0;background:var(--gold);cursor:pointer;display:grid;place-items:center}
+#aiForm svg{width:20px;height:20px;fill:#1a1206}
+.aiNote{margin:0;padding:0 14px 10px;font-size:11.5px;color:#9b917e}
+.aiNote a{color:#bfb39b}
+@media (max-width:520px){#aiBox{right:0;left:0;bottom:0;width:100%;height:100dvh;border-radius:0}body.aiOpen #aiFab{display:none}#aiFab span{display:none}#aiFab{padding:0;width:58px;justify-content:center}}
 footer{border-top:3px solid var(--red);background:#000;color:var(--mute);font-size:14px}
 footer .wrap{padding:22px max(5vw,16px);display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center}
 footer a{color:var(--mute)}
@@ -311,5 +342,73 @@ document.getElementById('yr').textContent=new Date().getFullYear();
 }
 </script>
 <script src="book.js" defer></script>
+<!-- AI assistant -->
+<button id="aiFab" type="button" aria-label="Ask our assistant" aria-controls="aiBox" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8zM19 14l.9 2.6 2.6.9-2.6.9L19 21l-.9-2.6-2.6-.9 2.6-.9zM5 15l.7 1.8 1.8.7-1.8.7L5 20l-.7-1.8-1.8-.7 1.8-.7z"/></svg><span>Ask us</span></button>
+<section id="aiBox" role="dialog" aria-label="Best Marriage Bureau assistant" hidden>
+  <header><img src="logo.jpg" alt=""><div><b>BMB Assistant</b><small><i></i>Online 24/7 · English · ਪੰਜਾਬੀ · हिन्दी</small></div><button type="button" id="aiX" aria-label="Close">×</button></header>
+  <div id="aiLog" aria-live="polite"></div>
+  <div id="aiChips"></div>
+  <form id="aiForm" autocomplete="off"><input id="aiIn" maxlength="500" placeholder="Type your question…" aria-label="Your question"><button aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20l18-8L3 4v6l12 2-12 2z"/></svg></button></form>
+  <p class="aiNote">Instant answers to common questions. Please don't share ID or payment details here. For anything important, WhatsApp <a href="https://wa.me/17058058181" target="_blank" rel="noopener">705-805-8181</a>.</p>
+</section>
+<script>
+{
+const URL_='https://hcthxebvafsrpebbsmvw.supabase.co/functions/v1/bmb',KEY='sb_publishable_wF0GGlgsDCxZyZeNi99a3g_6_8b_6QK';
+const fab=document.getElementById('aiFab'),box=document.getElementById('aiBox'),log=document.getElementById('aiLog'),form=document.getElementById('aiForm'),inp=document.getElementById('aiIn'),chips=document.getElementById('aiChips');
+const FAQ=[
+ {k:['brampton','mississauga','toronto','gta','canada','usa','america','new york','india','punjab','uk','australia','where','area','country','city','serve','ਕਿੱਥੇ','ਕੈਨੇਡਾ','ਪੰਜਾਬ','ਅਮਰੀਕਾ','कहाँ','कहां','कनाडा','पंजाब','अमेरिका'],
+  en:'Yes! We serve Brampton, Mississauga, Toronto and the whole GTA, all of Canada, the USA (including New York), India and Punjab, and families worldwide. Outside the GTA we work by phone, WhatsApp and video call.',
+  pa:'ਹਾਂ ਜੀ! ਅਸੀਂ ਬਰੈਂਪਟਨ, ਮਿਸੀਸਾਗਾ, ਟੋਰਾਂਟੋ, ਪੂਰੇ ਕੈਨੇਡਾ, ਅਮਰੀਕਾ, ਭਾਰਤ ਤੇ ਪੰਜਾਬ ਅਤੇ ਦੁਨੀਆ ਭਰ ਦੇ ਪਰਿਵਾਰਾਂ ਦੀ ਸੇਵਾ ਕਰਦੇ ਹਾਂ। ਦੂਰ ਰਹਿੰਦੇ ਪਰਿਵਾਰਾਂ ਨਾਲ ਫ਼ੋਨ, WhatsApp ਤੇ ਵੀਡੀਓ ਕਾਲ ਰਾਹੀਂ ਕੰਮ ਕਰਦੇ ਹਾਂ।',
+  hi:'जी हाँ! हम ब्रैम्पटन, मिसिसॉगा, टोरंटो, पूरे कनाडा, अमेरिका, भारत और पंजाब, और दुनिया भर के परिवारों की सेवा करते हैं। दूर रहने वाले परिवारों से फ़ोन, WhatsApp और वीडियो कॉल से बात करते हैं।'},
+ {k:['fee','fees','price','cost','charge','package','plan','kinni','kitni','paisa','ਫੀਸ','ਕੀਮਤ','ਪੈਕੇਜ','फीस','कीमत','पैकेज','शुल्क'],
+  en:'We have four packages: Basic, Silver, Gold (most chosen) and Premium. Prices depend on the package and your needs, so please WhatsApp or call us on 705-805-8181 for current prices. Retainer and application fees are non-refundable.',
+  pa:'ਸਾਡੇ ਚਾਰ ਪੈਕੇਜ ਹਨ: Basic, Silver, Gold ਤੇ Premium। ਫੀਸ ਪੈਕੇਜ ਮੁਤਾਬਕ ਹੁੰਦੀ ਹੈ, ਕਿਰਪਾ ਕਰਕੇ 705-805-8181 ਤੇ WhatsApp ਜਾਂ ਫ਼ੋਨ ਕਰੋ। ਰਿਟੇਨਰ ਤੇ ਅਰਜ਼ੀ ਫੀਸ ਵਾਪਸ ਨਹੀਂ ਹੁੰਦੀ।',
+  hi:'हमारे चार पैकेज हैं: Basic, Silver, Gold और Premium। फीस पैकेज के हिसाब से होती है, कृपया 705-805-8181 पर WhatsApp या कॉल करें। रिटेनर और आवेदन फीस वापस नहीं होती।'},
+ {k:['refund','money back','ਵਾਪਸ','वापस','रिफंड'],
+  en:'Retainer and application fees are non-refundable. Full terms are in the written service agreement you receive before you pay. Questions? WhatsApp 705-805-8181.',
+  pa:'ਰਿਟੇਨਰ ਤੇ ਅਰਜ਼ੀ ਫੀਸ ਵਾਪਸ ਨਹੀਂ ਹੁੰਦੀ। ਪੂਰੀਆਂ ਸ਼ਰਤਾਂ ਲਿਖਤੀ ਸਰਵਿਸ ਐਗਰੀਮੈਂਟ ਵਿੱਚ ਹੁੰਦੀਆਂ ਹਨ। ਸਵਾਲ ਲਈ 705-805-8181 ਤੇ WhatsApp ਕਰੋ।',
+  hi:'रिटेनर और आवेदन फीस वापस नहीं होती। पूरी शर्तें लिखित सर्विस एग्रीमेंट में होती हैं। सवाल के लिए 705-805-8181 पर WhatsApp करें।'},
+ {k:['safe','secure','privacy','private','share','photo','photos','data','ਸੁਰੱਖਿਅਤ','ਫੋਟੋ','ਜਾਣਕਾਰੀ','सुरक्षित','फोटो','जानकारी','प्राइवेसी'],
+  en:'Your details stay private. Your profile and photos are only shared with suitable matches with your permission, and your ID, address and contact details are never shared. You can read our Privacy Policy at bestmarriagebureau.ca/privacy.html.',
+  pa:'ਤੁਹਾਡੀ ਜਾਣਕਾਰੀ ਸੁਰੱਖਿਅਤ ਰਹਿੰਦੀ ਹੈ। ਤੁਹਾਡੀ ਪ੍ਰੋਫ਼ਾਈਲ ਤੇ ਫੋਟੋਆਂ ਸਿਰਫ਼ ਤੁਹਾਡੀ ਇਜਾਜ਼ਤ ਨਾਲ ਢੁਕਵੇਂ ਰਿਸ਼ਤਿਆਂ ਨਾਲ ਸਾਂਝੀਆਂ ਹੁੰਦੀਆਂ ਹਨ। ਤੁਹਾਡੀ ID, ਪਤਾ ਤੇ ਫ਼ੋਨ ਨੰਬਰ ਕਦੇ ਸਾਂਝੇ ਨਹੀਂ ਕੀਤੇ ਜਾਂਦੇ।',
+  hi:'आपकी जानकारी सुरक्षित रहती है। आपकी प्रोफ़ाइल और फोटो सिर्फ़ आपकी अनुमति से उपयुक्त रिश्तों के साथ साझा होती हैं। आपकी ID, पता और फ़ोन नंबर कभी साझा नहीं किए जाते।'},
+ {k:['register','registration','join','sign up','signup','start','process','how','document','id','ਰਜਿਸਟਰ','ਕਿਵੇਂ','ਸ਼ੁਰੂ','रजिस्टर','कैसे','शुरू'],
+  en:'It’s simple: 1) WhatsApp or call us on 705-805-8181. 2) We send you a personal registration link: fill in your profile and add 5 recent photos and one government photo ID. 3) We verify your ID and shortlist suitable matches. 4) We arrange introductions when both families agree.',
+  pa:'ਬਹੁਤ ਸੌਖਾ ਹੈ: 1) 705-805-8181 ਤੇ WhatsApp ਜਾਂ ਫ਼ੋਨ ਕਰੋ। 2) ਅਸੀਂ ਤੁਹਾਨੂੰ ਰਜਿਸਟ੍ਰੇਸ਼ਨ ਲਿੰਕ ਭੇਜਾਂਗੇ: ਪ੍ਰੋਫ਼ਾਈਲ ਭਰੋ, 5 ਤਾਜ਼ਾ ਫੋਟੋਆਂ ਤੇ ਇੱਕ ਸਰਕਾਰੀ ਫੋਟੋ ID ਲਗਾਓ। 3) ਅਸੀਂ ID ਚੈੱਕ ਕਰਕੇ ਢੁਕਵੇਂ ਰਿਸ਼ਤੇ ਚੁਣਦੇ ਹਾਂ। 4) ਦੋਵਾਂ ਪਰਿਵਾਰਾਂ ਦੀ ਸਹਿਮਤੀ ਨਾਲ ਮੁਲਾਕਾਤ ਕਰਵਾਉਂਦੇ ਹਾਂ।',
+  hi:'बहुत आसान है: 1) 705-805-8181 पर WhatsApp या कॉल करें। 2) हम आपको रजिस्ट्रेशन लिंक भेजेंगे: प्रोफ़ाइल भरें, 5 ताज़ा फोटो और एक सरकारी फोटो ID लगाएँ। 3) हम ID जाँचकर उपयुक्त रिश्ते चुनते हैं। 4) दोनों परिवारों की सहमति से मुलाकात करवाते हैं।'},
+ {k:['guarantee','guaranteed','genuine','real','fake','trust','honest','ਗਾਰੰਟੀ','ਭਰੋਸਾ','ਅਸਲੀ','गारंटी','भरोसा','असली'],
+  en:'Best Marriage Bureau is genuine and honest: we never play with people’s emotions, and every profile is ID-verified. We guarantee sincere, dedicated service, though no one can honestly promise a marriage.',
+  pa:'ਬੈਸਟ ਮੈਰਿਜ ਬਿਊਰੋ ਸੱਚਾ ਤੇ ਇਮਾਨਦਾਰ ਹੈ: ਅਸੀਂ ਕਦੇ ਲੋਕਾਂ ਦੀਆਂ ਭਾਵਨਾਵਾਂ ਨਾਲ ਨਹੀਂ ਖੇਡਦੇ ਅਤੇ ਹਰ ਪ੍ਰੋਫ਼ਾਈਲ ਦੀ ID ਚੈੱਕ ਹੁੰਦੀ ਹੈ। ਅਸੀਂ ਪੂਰੀ ਲਗਨ ਨਾਲ ਸੇਵਾ ਦੀ ਗਾਰੰਟੀ ਦਿੰਦੇ ਹਾਂ।',
+  hi:'बेस्ट मैरिज ब्यूरो सच्चा और ईमानदार है: हम कभी लोगों की भावनाओं से नहीं खेलते और हर प्रोफ़ाइल की ID जाँची जाती है। हम पूरी लगन से सेवा की गारंटी देते हैं।'},
+ {k:['contact','phone','call','number','whatsapp','email','office','address','location','visit','ਨੰਬਰ','ਪਤਾ','ਦਫ਼ਤਰ','नंबर','पता','ऑफिस'],
+  en:'Call or WhatsApp 705-805-8181, email bestmb13@gmail.com, or visit our office at 1332 Khalsa Dr, Unit 12, Mississauga, Ontario.',
+  pa:'705-805-8181 ਤੇ ਫ਼ੋਨ ਜਾਂ WhatsApp ਕਰੋ, bestmb13@gmail.com ਤੇ ਈਮੇਲ ਕਰੋ, ਜਾਂ ਸਾਡੇ ਦਫ਼ਤਰ ਆਓ: 1332 Khalsa Dr, Unit 12, Mississauga।',
+  hi:'705-805-8181 पर कॉल या WhatsApp करें, bestmb13@gmail.com पर ईमेल करें, या हमारे ऑफिस आएँ: 1332 Khalsa Dr, Unit 12, Mississauga।'}];
+const FALL={en:'Thank you for your question! Our team will be happy to help personally. Please WhatsApp or call us on 705-805-8181.',pa:'ਤੁਹਾਡੇ ਸਵਾਲ ਲਈ ਧੰਨਵਾਦ! ਸਾਡੀ ਟੀਮ ਤੁਹਾਡੀ ਪੂਰੀ ਮਦਦ ਕਰੇਗੀ। ਕਿਰਪਾ ਕਰਕੇ 705-805-8181 ਤੇ WhatsApp ਜਾਂ ਫ਼ੋਨ ਕਰੋ।',hi:'आपके सवाल के लिए धन्यवाद! हमारी टीम आपकी पूरी मदद करेगी। कृपया 705-805-8181 पर WhatsApp या कॉल करें।'};
+function faq(q){const s=q.toLowerCase(),lang=/[਀-੿]/.test(q)?'pa':/[ऀ-ॿ]/.test(q)?'hi':'en';
+ let best=null,score=0;for(const f of FAQ){let n=0;for(const k of f.k){const re=/^[a-z ]+$/.test(k)?new RegExp('\\b'+k+'\\b'):null;if(re?re.test(s):s.includes(k))n++}if(n>score){score=n;best=f}}
+ return (best||FALL)[lang]}
+
+const hist=[];let busy=false;
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=s=>esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/(705-805-8181)/g,'<a href="https://wa.me/17058058181" target="_blank" rel="noopener">$1</a>').replace(/\n/g,'<br>');
+function add(role,text){const d=document.createElement('div');d.className='m '+role;d.innerHTML=fmt(text);log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
+function open_(){box.hidden=false;fab.setAttribute('aria-expanded','true');document.body.classList.add('aiOpen');if(!log.children.length){add('assistant','Sat Sri Akal! 🙏 I am the Best Marriage Bureau assistant. Ask me anything about our matchmaking services, how registration works, or the areas we serve. You can write in English, Punjabi or Hindi.');}
+ setTimeout(()=>inp.focus(),50)}
+function close_(){box.hidden=true;fab.setAttribute('aria-expanded','false');document.body.classList.remove('aiOpen')}
+fab.onclick=()=>box.hidden?open_():close_();
+document.getElementById('aiX').onclick=close_;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden)close_()});
+document.querySelectorAll('[data-ai]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();open_()}));
+['How does registration work?','Do you serve Brampton and the USA?','ਫੀਸ ਕਿੰਨੀ ਹੈ?','क्या मेरी जानकारी सुरक्षित है?'].forEach(q=>{const b=document.createElement('button');b.type='button';b.textContent=q;b.onclick=()=>ask(q);chips.appendChild(b)});
+async function ask(q){q=q.trim();if(!q||busy)return;busy=true;chips.hidden=true;add('user',q);hist.push({role:'user',content:q});inp.value='';
+ const t=add('assistant typing','');t.innerHTML='<span></span><span></span><span></span>';
+ try{const r=await fetch(URL_,{method:'POST',headers:{'Content-Type':'application/json',apikey:KEY},body:JSON.stringify({action:'chat',messages:hist.slice(-12)}),signal:AbortSignal.timeout(12000)});const j=await r.json().catch(()=>({}));
+  if(!r.ok||!j.reply)throw 0;t.className='m assistant';t.innerHTML=fmt(j.reply);hist.push({role:'assistant',content:j.reply});}
+ catch(e){const a=faq(q);await new Promise(r=>setTimeout(r,350));t.className='m assistant';t.innerHTML=fmt(a);hist.push({role:'assistant',content:a});}
+ log.scrollTop=log.scrollHeight;busy=false;inp.focus()}
+form.onsubmit=e=>{e.preventDefault();ask(inp.value)};
+}
+</script>
 </body>
 </html>
