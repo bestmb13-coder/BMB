@@ -28,6 +28,7 @@ const CONSENT_TEXT = {
   share_consent: "I authorize Best Marriage Bureau to share my profile photos and biodata (first name, age and the details above, but never my ID, address or contact details) with selected prospective matches and their families, for matchmaking only. I may withdraw this permission for future sharing at any time by contacting the bureau; copies already shared may not be recoverable.",
   service_notice: "Best Marriage Bureau provides matchmaking and introduction services during the agreed membership period. Fees are for these services, not for a guaranteed match, engagement or marriage. We work hard for every client but cannot guarantee compatibility or a particular outcome. Please give accurate information and independently get to know any prospective partner before making decisions. Fees, payment, cancellation and refund terms are set out in the written service agreement you will receive, and nothing limits your rights under Ontario law.",
   service_notice_ack: "I have read this notice. I understand this registration is not a payment or a service contract.",
+  fee_nonrefundable: "I understand that the registration fee is non-refundable once paid, including if I withdraw my consent, ask for my information to be deleted, or end my membership early.",
 };
 
 const cors = {
@@ -290,7 +291,8 @@ async function register(body: Record<string, unknown>, req: Request) {
     id_type: str(body.idType), id_status: "Pending", share_consent: true,
   };
   const consent = { terms_at: now, terms_version: "BMB-notice-v3", data_at: now, id_at: now, id_method: "Online form",
-    share_at: now, share_method: "Online form", share_version: "BMB-photo-v2", ai_processing_notice: true, privacy_policy: POLICY_VERSION };
+    share_at: now, share_method: "Online form", share_version: "BMB-photo-v2", ai_processing_notice: true, privacy_policy: POLICY_VERSION,
+    ...(body.feeConsent === true ? { fee_nonrefundable_at: now } : {}) };
   let m: { id: string; member_no: string };
   if (existing) {
     m = existing;
@@ -327,7 +329,7 @@ async function register(body: Record<string, unknown>, req: Request) {
     signed_at: now, member_id: m.id, member_no: m.member_no, full_name: `${str(d.first, 100)} ${str(d.last, 100)}`.trim(),
     dob: str(d.dob), phone: str(d.phone, 40), email: str(d.email, 200) || null, method: "Online registration form (personal invite link)",
     ip, user_agent: str(req.headers.get("user-agent") ?? "", 400) || null, policy_version: POLICY_VERSION, policy_url: POLICY_URL,
-    consents: Object.fromEntries(Object.entries(CONSENT_TEXT).map(([k, t]) => [k, { agreed: true, text: t }])),
+    consents: Object.fromEntries(Object.entries(CONSENT_TEXT).map(([k, t]) => [k, { agreed: k === "fee_nonrefundable" ? body.feeConsent === true : true, text: t }])),
   });
   if (ce) console.error("consent record", ce.message);
   await db.from("invites").update({ used_at: now, member_id: m.id }).eq("token", invite.token);

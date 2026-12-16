@@ -119,7 +119,8 @@ function form(inv){
    <label class="agree"><input type="checkbox" id="shareConsent"> <span>I authorize Best Marriage Bureau to share my profile photos and biodata (first name, age and the details above, but never my ID, address or contact details) with selected prospective matches and their families, for matchmaking only. I may withdraw this permission for future sharing at any time by contacting the bureau; copies already shared may not be recoverable.</span></label></div>
   <div class="sec"><h3>Service notice <span class="req" style="color:var(--red2)">*</span></h3>
    <p class="notice">Best Marriage Bureau provides matchmaking and introduction services during the agreed membership period. Fees are for these services, not for a guaranteed match, engagement or marriage. We work hard for every client but cannot guarantee compatibility or a particular outcome. Please give accurate information and independently get to know any prospective partner before making decisions. Fees, payment, cancellation and refund terms are set out in the written service agreement you will receive, and nothing limits your rights under Ontario law.</p>
-   <label class="agree"><input type="checkbox" id="terms"> <span>I have read this notice. I understand this registration is not a payment or a service contract.</span></label></div>
+   <label class="agree"><input type="checkbox" id="terms"> <span>I have read this notice. I understand this registration is not a payment or a service contract.</span></label>
+   <label class="agree"><input type="checkbox" id="feeConsent"> <span><b>I understand that the registration fee is non-refundable once paid, including if I withdraw my consent, ask for my information to be deleted, or end my membership early.</b></span></label></div>
   <p class="err" id="msg" role="alert"></p>
   <button class="pri" id="go">Submit registration</button>
   </form>`;
@@ -137,11 +138,11 @@ function form(inv){
     let problem=miss.length?'Please fill in: '+miss.map(k=>S[0].f.find(f=>f[0]===k)[1]).join(', '):
       photos.length!==PHOTOS?`Please add exactly ${PHOTOS} photos (you have ${photos.length}).`:
       !v('idType').value||!idPhoto?'Please choose your ID type and upload your ID image.':
-      !(v('idConsent').checked&&v('consent').checked&&v('shareConsent').checked&&v('terms').checked)?'Please tick all four consent boxes.':'';
+      !(v('idConsent').checked&&v('consent').checked&&v('shareConsent').checked&&v('terms').checked&&v('feeConsent').checked)?'Please tick all five consent boxes.':'';
     if(!problem){const d=new Date(data.dob+'T00:00');const n=new Date();let a=n.getFullYear()-d.getFullYear();if(n<new Date(n.getFullYear(),d.getMonth(),d.getDate()))a--;if(!(a>=18&&a<=100))problem='Please check your date of birth — applicants must be 18 or older.'}
     if(problem){msg.textContent=problem;msg.scrollIntoView({block:'center'});return}
     const go=v('go');go.disabled=true;go.textContent='Sending securely… please keep this page open';msg.textContent='';
-    try{const r=await call({action:'register',token,data,photos,idPhoto,idType:v('idType').value,idConsent:true,consent:true,shareConsent:true,termsAccepted:true});
+    try{const r=await call({action:'register',token,data,photos,idPhoto,idType:v('idType').value,idConsent:true,consent:true,shareConsent:true,termsAccepted:true,feeConsent:true});
       window.scrollTo(0,0);app.innerHTML=`<div class="sec done"><h2>Registration received</h2><p>Thank you! Your client number is</p><strong>${esc(r.memberNo)}</strong><p>Please keep this number. Our team will review your profile and contact you soon.</p><p class="notice">Questions: 705-805-8181 · bestmb13@gmail.com</p></div>`}
     catch(err){msg.textContent=err.message;go.disabled=false;go.textContent='Submit registration'}};
 }
