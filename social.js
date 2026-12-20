@@ -1,5 +1,5 @@
 // Best Marriage Bureau — "Post videos" page of the staff dashboard (admin.html).
-// Upload a video once, write one caption, post it to Facebook, Instagram, YouTube and TikTok now or at a set time.
+// Upload a video once, write one caption, post it to Facebook, Instagram, YouTube, TikTok and Threads now or at a set time.
 // All platform sign-ins and posting happen in the Supabase server function "social"; this page never sees platform keys.
 (function () {
   const CH = [
@@ -7,6 +7,7 @@
     { p: 'instagram', name: 'Instagram', provider: 'meta' },
     { p: 'youtube', name: 'YouTube', provider: 'google' },
     { p: 'tiktok', name: 'TikTok', provider: 'tiktok' },
+    { p: 'threads', name: 'Threads', provider: 'threads' },
   ];
   const ST = { Waiting: '', Posting: '', Posted: ' g', Failed: ' r', Cancelled: '' };
   const pad = n => String(n).padStart(2, '0');
@@ -156,7 +157,7 @@
   function bind() {
     const esc = B.esc;
     const cap = document.getElementById('scap'), cnt = document.getElementById('scount'), vid = document.getElementById('sv');
-    const count = () => { const n = cap.value.length; cnt.textContent = `${n} / 2,200 characters` + (n > 2200 ? ' (too long)' : '') }; count();
+    const count = () => { const n = cap.value.length; cnt.textContent = `${n} / 2,200 characters` + (n > 2200 ? ' (too long)' : n > 480 ? ' · Threads shows about the first 480' : '') }; count();
     cap.oninput = () => { draft.caption = cap.value; count() };
     document.getElementById('stitle').oninput = e => draft.title = e.target.value;
     vid.onchange = () => {

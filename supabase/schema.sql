@@ -534,7 +534,7 @@ grant execute on function public.bmb_stripe_webhook_secret(), public.bmb_set_str
 -- Replace YOUR-PROJECT-REF in the cron job at the end of this section.
 -- Connected accounts. Holds the platform keys, so only the server function can read it (no staff policies on purpose).
 create table if not exists public.social_accounts(
-  platform text primary key check (platform in ('facebook','instagram','youtube','tiktok')),
+  platform text primary key check (platform in ('facebook','instagram','youtube','tiktok','threads')),
   account_id text not null,
   account_name text,
   access_token text not null,
@@ -571,7 +571,7 @@ create table if not exists public.social_posts(
 create table if not exists public.social_targets(
   id uuid primary key default gen_random_uuid(),
   post_id uuid not null references public.social_posts(id) on delete cascade,
-  platform text not null check (platform in ('facebook','instagram','youtube','tiktok')),
+  platform text not null check (platform in ('facebook','instagram','youtube','tiktok','threads')),
   status text not null default 'Waiting' check (status in ('Waiting','Posting','Posted','Failed','Cancelled')),
   step text,
   state jsonb not null default '{}'::jsonb,
