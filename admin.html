@@ -133,6 +133,7 @@ const IMM=['Canadian citizen','Permanent resident','Work permit','Study permit',
 const EDU=['High school','Diploma / certificate','Bachelor','Master','Doctorate / professional'];
 const REL=['Sikh','Hindu','Muslim','Christian','Jain','Other'];
 const FS=['New','Active','On hold','Engaged','Married','Matched','Inactive'];
+const stOpts=cur=>cur==='Matched'?FS:FS.filter(x=>x!=='Matched'); // 'Matched' is set by “Mark match completed”, not by hand
 const YN=['No','Yes'];
 const IDT=['Driver’s licence','Passport','Other government photo ID'];
 const METHODS=['Cash','e-Transfer','Debit','Credit card','Cheque','Other'];
@@ -249,7 +250,7 @@ function statusBanner(){const parts=[];if(!status.ai)parts.push('AI features are
 function home(){
   const ms=D.members,t=today(),sum=(f)=>ms.reduce((n,c)=>n+Number(f(c)||0),0);
   const st=[[ms.length,'Total clients'],[ms.filter(c=>c.status==='New').length,'New registrations'],[ms.filter(c=>c.id_status==='Pending').length,'ID checks waiting',ms.some(c=>c.id_status==='Pending')],[ms.filter(eligible).length,'Ready for matching'],
-    [money(sum(c=>c.agreed_fee)),'Total agreed'],[money(sum(c=>c.fee_paid)),'Total received'],[money(sum(c=>Math.max(0,Number(c.balance)||0))),'Pending balance'],[ms.filter(c=>payState(c)==='Overdue').length,'Overdue payments',ms.some(c=>payState(c)==='Overdue')],[ms.filter(c=>c.plan_expiry&&c.plan_expiry>=t&&c.plan_expiry<=plusDays(7)).length,'Plans ending in 7 days'],[(D.done||[]).length,'Completed matches',0,'completed']];
+    [money(sum(c=>c.agreed_fee)),'Total agreed'],[money(sum(c=>c.fee_paid)),'Total received'],[money(sum(c=>Math.max(0,Number(c.balance)||0))),'Pending balance'],[ms.filter(c=>payState(c)==='Overdue').length,'Overdue payments',ms.some(c=>payState(c)==='Overdue')],[ms.filter(c=>c.plan_expiry&&c.plan_expiry>=t&&c.plan_expiry<=plusDays(7)).length,'Plans ending in 7 days'],[(D.done||[]).length,'Completed matches'+((n=>n?` (${n} waiting)`:'')(D.members.filter(m=>m.status==='Matched'&&!(D.done||[]).some(r=>r.member_a===m.id||r.member_b===m.id)).length)),0,'completed']];
   const pairs=[],seen=new Set();for(const s of [...D.sugg].filter(s=>s.status==='New').sort((a,b)=>rank(b)-rank(a))){const k=[s.member_id,s.other_id].sort().join();if(seen.has(k)||!M(s.member_id)||!M(s.other_id))continue;seen.add(k);pairs.push(s);if(pairs.length>=6)break}
   app.innerHTML=statusBanner()+`<div class="stats">${st.map(s=>s[3]?`<button class="stat" data-go="${s[3]}" style="text-align:start;font-weight:400"><b>${esc(s[0])}</b><span>${s[1]} →</span></button>`:`<div class="stat${s[2]?' warn':''}"><b>${esc(s[0])}</b><span>${s[1]}</span></div>`).join('')}</div>
   <div class="two"><div class="sec"><h3>Reminders to send (${D.reminders.length})</h3><div class="list">${D.reminders.slice(0,8).map(r=>{const c=M(r.member_id);if(!c)return '';return `<div class="row"><div><b>${esc(name(c))}</b> <span class="meta">${esc(c.member_no)} · ${r.kind==='payment_due'?'Payment due':'Plan ending'} ${esc(fdate(r.due_date))}</span></div><div class="bar" style="margin:0">${c.phone?`<a class="btn sm" target="_blank" rel="noopener" href="${esc(waLink(c.phone,r.message))}">WhatsApp</a>`:''}<button class="sm" data-rsent="${r.id}">Mark sent</button><button class="sm ghost" data-rskip="${r.id}">Skip</button></div></div>`}).join('')||'<span class="meta">Nothing to send. Reminders are created automatically each morning.</span>'}</div></div>
@@ -262,7 +263,7 @@ function home(){
   const draw=()=>{const q=filt.q.trim().toLowerCase();const r=ms.filter(c=>{if(q&&![c.member_no,c.first_name,c.last_name,c.phone,c.email,JSON.stringify(c.profile)].join(' ').toLowerCase().includes(q))return false;
       if(filt.gender&&c.gender!==filt.gender)return false;if(filt.status?c.status!==filt.status:c.status==='Matched')return false;if(filt.id&&c.id_status!==filt.id)return false;if(filt.pay&&payState(c)!==filt.pay)return false;
       const a=age(c.dob);if(filt.amin&&(a==null||a<+filt.amin))return false;if(filt.amax&&(a==null||a>+filt.amax))return false;return true});
-    const nc=ms.filter(c=>c.status==='Matched').length;document.getElementById('cnt').textContent=r.length+' of '+ms.length+' clients shown'+(nc&&!filt.status?` · ${nc} closed after a completed match (see Completed matches)`:'');
+    const nc=ms.filter(c=>c.status==='Matched').length;document.getElementById('cnt').textContent=r.length+' of '+ms.length+' clients shown'+(nc&&!filt.status?` · ${nc} with status Matched (see Completed matches)`:'');
     document.getElementById('cards').innerHTML=r.length?r.map(card).join(''):`<div class="empty">${ms.length?'No clients match these filters.':'No clients yet. Press “Send registration link” to invite your first client, or “+ New client” for a walk-in.'}</div>`};
   draw();
   for(const k of Object.keys(filt)){const e=document.getElementById('f'+k);e.oninput=()=>{filt[k]=e.value;draw()}}
@@ -392,7 +393,7 @@ async function profile(c){
   const ph=filesOf(c.id,'photo'),idf=filesOf(c.id,'id')[0],pays=D.payments.filter(p=>p.member_id===c.id),notes=D.notes.filter(n=>n.member_id===c.id),a=age(c.dob),chk=c.ai_check;
   await sign(ph.map(f=>f.path)).catch(()=>{});
   const canShare=c.id_status==='Verified'&&c.share_consent===true;
-  app.innerHTML=`<div class="bar"><button class="ghost" data-go="home">← All clients</button><button class="pri" id="mt">Find matches</button><button id="shr">Share profile</button><button id="ed">Edit profile</button>${c.status==='Matched'?'<button class="ghost" data-go="completed">Match completed ✓</button>':'<button id="cmp">Mark match completed</button>'}<button id="ag">Print service agreement</button>${(()=>{const r=(D.consents||[]).find(x=>x.member_id===c.id);return r?`<button data-cr="${esc(r.id)}">Signed consent form</button>`:c.consent?.terms_at||c.consent?.signup_at?`<button data-crm="${esc(c.id)}">Signed consent form</button>`:''})()}<button class="ghost" id="dl">Delete client</button></div>
+  app.innerHTML=`<div class="bar"><button class="ghost" data-go="home">← All clients</button><button class="pri" id="mt">Find matches</button><button id="shr">Share profile</button><button id="ed">Edit profile</button>${(D.done||[]).some(r=>r.member_a===c.id||r.member_b===c.id)?'<button class="ghost" data-go="completed">Match completed ✓</button>':'<button id="cmp">Mark match completed</button>'}<button id="ag">Print service agreement</button>${(()=>{const r=(D.consents||[]).find(x=>x.member_id===c.id);return r?`<button data-cr="${esc(r.id)}">Signed consent form</button>`:c.consent?.terms_at||c.consent?.signup_at?`<button data-crm="${esc(c.id)}">Signed consent form</button>`:''})()}<button class="ghost" id="dl">Delete client</button></div>
   <div class="hero"><div class="gal">${ph.length?ph.map((f,i)=>`<div ${bgp(url(f.path))} data-ph="${i}" role="img" aria-label="Photo ${f.position} of ${esc(name(c))}" title="Double-click to see full screen"><button class="sm ghost" data-delph="${f.id}" title="Delete this photo">Remove</button></div>`).join(''):`<div>${ini(c)}</div>`}</div>
   <div><h2>${esc(name(c))}</h2><div class="tags"><span class="tag">${esc(c.member_no)}</span><span class="tag g">${esc(c.status)}</span>${eligible(c)?'<span class="tag g">In matching</span>':`<span class="tag r" title="${esc(why(c).join(', '))}">Not in matching</span>`}</div>
   <div class="meta" style="margin-top:6px">${esc([c.gender,a!=null?a+' yrs':'',c.profile?.height,c.profile?.city].filter(Boolean).join(' · '))}</div>
@@ -455,7 +456,7 @@ function feeDialog(c){
    <label>Balance due date<input id="dDue" type="date" value="${esc(c.payment_due||'')}"></label>
    <label>Membership start<input id="dStart" type="date" value="${esc(c.plan_start||today())}"></label>
    <label>Membership length<select id="dDays">${[[90,'3 months'],[180,'6 months'],[365,'1 year']].map(([d,l])=>`<option value="${d}"${(c.plan_days||365)==d?' selected':''}>${l} (${d} days)</option>`).join('')}${c.plan_days&&![90,180,365].includes(c.plan_days)?`<option value="${c.plan_days}" selected>${c.plan_days} days</option>`:''}</select></label>
-   <label>File status<select id="dSt">${FS.map(f=>`<option${f===(c.status==='New'?'Active':c.status)?' selected':''}>${f}</option>`).join('')}</select></label>
+   <label>File status<select id="dSt">${stOpts(c.status).map(f=>`<option${f===(c.status==='New'?'Active':c.status)?' selected':''}>${f}</option>`).join('')}</select></label>
    <p class="meta" style="margin:0">Already paid: ${money(c.fee_paid)}. Record payments in the Payments box on the client page.</p>
    <p class="n" id="dErr"></p><div class="bar"><button class="pri" id="dSave">Save</button><button data-close>Cancel</button></div>`,(b,close)=>{
    b.querySelector('#dSave').onclick=e=>withBusy(e.target,async()=>{const err=b.querySelector('#dErr');err.textContent='';
@@ -473,7 +474,7 @@ function printAgreement(c){const L='<span class="line"></span>';printDoc('Matchm
 
 // ---------- edit / new ----------
 function field([k,l,type='text',o,w,where],c){const v=where==='c'||where==='b'?c[k]:where==='r'?c.prefs?.[k]:c.profile?.[k];const val=v??'';
-  if(type==='sel')return `<label>${esc(l)}<select id="x_${k}">${opt(o,val,'Choose…')}</select></label>`;
+  if(type==='sel')return `<label>${esc(l)}<select id="x_${k}">${opt(k==='status'?stOpts(val):o,val,'Choose…')}</select></label>`;
   if(type==='area')return `<label class="wide">${esc(l)}<textarea id="x_${k}">${esc(val)}</textarea></label>`;
   if(type==='multi')return `<div class="wide"><label>${esc(l)}</label><div class="chk">${o.map(x=>`<label><input type="checkbox" data-m="${k}" value="${esc(x)}"${(val||[]).includes(x)?' checked':''}>${esc(x)}</label>`).join('')}</div></div>`;
   return `<label${w===1?' class="wide"':''}>${esc(l)}<input id="x_${k}" type="${type==='num'?'number':type}"${type==='num'?' inputmode="decimal" step="any" min="0"':''} value="${esc(val)}"${typeof o==='string'&&o?` placeholder="${esc(o)}"`:''}></label>`}
@@ -526,7 +527,7 @@ const paidFull=c=>c&&c.agreed_fee!=null&&Number(c.balance)<=0;
 const payNote=c=>c.agreed_fee==null?'no fee set':Number(c.balance)<=0?'paid in full ('+money(c.fee_paid)+')':'owes '+money(c.balance);
 function completeDialog(c,otherId){
   const intro=new Set(D.sugg.filter(s=>s.status==='Introduced'&&(s.member_id===c.id||s.other_id===c.id)).map(s=>s.member_id===c.id?s.other_id:s.member_id));
-  const pool=D.members.filter(o=>o.id!==c.id&&o.status!=='Matched'&&(!c.gender||!o.gender||o.gender!==c.gender));
+  const busy=new Set((D.done||[]).flatMap(r=>[r.member_a,r.member_b]));const pool=D.members.filter(o=>o.id!==c.id&&!busy.has(o.id)&&(!c.gender||!o.gender||o.gender!==c.gender));
   const lab=o=>`${name(o)} · ${o.member_no} · ${paidFull(o)?'paid':'owes '+money(o.balance??0)}`;
   const optsI=pool.filter(o=>intro.has(o.id)),optsO=pool.filter(o=>!intro.has(o.id)).sort((a,b)=>name(a).localeCompare(name(b)));
   dialog(`<h3>Mark match completed</h3><p class="meta">Use this when ${esc(c.first_name)} and their partner are successfully matched and <b>both have paid in full</b>. Both profiles are closed: they leave the client list, matching and reminders, and move to <b>Completed matches</b>. Nothing is deleted, and you can reopen it later.</p>
@@ -541,13 +542,18 @@ function completeDialog(c,otherId){
     y.onclick=()=>withBusy(y,async()=>{const o=M(sel.value);await rpc('complete_match',{p_member:c.id,p_other:o.id,p_note:b.querySelector('#cmN').value});close();toast(`Match completed: ${c.first_name} & ${o.first_name}. Both profiles closed.`);await load();go({v:'completed'})})})}
 function completed(){
   const rows=D.done||[],tot=rows.reduce((n,r)=>n+Number(r.paid_a||0)+Number(r.paid_b||0),0);
+  const inDone=new Set(rows.flatMap(r=>[r.member_a,r.member_b])),wait=D.members.filter(m=>m.status==='Matched'&&!inDone.has(m.id));
   const who=id=>{const m=M(id);return m?`<a href="#" data-id="${esc(m.id)}"><b>${esc(name(m))}</b></a> <span class="meta">${esc(m.member_no)}</span>`:'<span class="meta">Deleted client</span>'};
   app.innerHTML=`<div class="bar"><h2 style="font-size:30px;margin-inline-end:auto">Completed matches</h2></div>
   <p class="meta" style="margin-top:0">Couples matched successfully with all payments received. Their profiles are closed: they are hidden from the client list, matching and reminders. To mark a new one, open a client’s profile and press “Mark match completed”.</p>
   <div class="stats"><div class="stat"><b>${rows.length}</b><span>Completed matches</span></div><div class="stat"><b>${rows.length*2}</b><span>Profiles closed</span></div><div class="stat"><b>${money(tot)}</b><span>Received from these clients</span></div></div>
   <div class="sec"><h3>Completed matches (${rows.length})</h3><div class="scroll"><table class="stack"><thead><tr><th>Completed</th><th>Client</th><th>Matched with</th><th class="num">Paid</th><th>Note</th><th>Marked by</th><th></th></tr></thead><tbody>
-  ${rows.map(r=>`<tr><td>${esc(fdate(r.completed_at))}</td><td>${who(r.member_a)}</td><td>${who(r.member_b)}</td><td class="num">${money(Number(r.paid_a||0)+Number(r.paid_b||0))}</td><td>${esc(r.note||'')}</td><td>${esc(r.completed_by||'')}</td><td><button class="sm ghost" data-reopen="${esc(r.id)}">Reopen</button></td></tr>`).join('')||'<tr><td colspan="7" class="meta">No completed matches yet. Open a client’s profile and press “Mark match completed” once both partners have paid in full.</td></tr>'}</tbody></table></div></div>`;
+  ${rows.map(r=>`<tr><td>${esc(fdate(r.completed_at))}</td><td>${who(r.member_a)}</td><td>${who(r.member_b)}</td><td class="num">${money(Number(r.paid_a||0)+Number(r.paid_b||0))}</td><td>${esc(r.note||'')}</td><td>${esc(r.completed_by||'')}</td><td><button class="sm ghost" data-reopen="${esc(r.id)}">Reopen</button></td></tr>`).join('')||'<tr><td colspan="7" class="meta">No completed matches yet. Open a client’s profile and press “Mark match completed” once both partners have paid in full.</td></tr>'}</tbody></table></div></div>
+  ${wait.length?`<div class="sec"><h3>Marked “Matched” but not completed yet (${wait.length})</h3><p class="meta" style="margin-top:0">These profiles had their file status changed to Matched by hand, so no partner or payment check was recorded. Press “Complete match” to choose the partner; it goes through once both have paid in full.</p><div class="scroll"><table class="stack"><thead><tr><th>Client</th><th class="num">Agreed</th><th class="num">Paid</th><th>Payment</th><th></th></tr></thead><tbody>
+  ${wait.map(m=>`<tr><td>${who(m.id)}</td><td class="num">${money(m.agreed_fee)}</td><td class="num">${money(m.fee_paid)}</td><td>${paidFull(m)?'<span class="tag g">Paid in full</span>':`<span class="tag r">${esc(payNote(m))}</span>`}</td><td><div class="bar" style="margin:0"><button class="sm pri" data-fin="${esc(m.id)}">Complete match</button><button class="sm ghost" data-unm="${esc(m.id)}">Reopen profile</button></div></td></tr>`).join('')}</tbody></table></div></div>`:''}`;
   app.onclick=e=>{const a=e.target.closest('[data-id]');if(a){e.preventDefault();return go({v:'profile',id:a.dataset.id})}
+    const fin=e.target.closest('[data-fin]');if(fin)return completeDialog(M(fin.dataset.fin));
+    const un=e.target.closest('[data-unm]');if(un)return confirmBox('Reopen this profile? Its file status goes back to Active and it returns to the client list.','Reopen profile',()=>withBusy(un,async()=>{await patch('members',un.dataset.unm,{status:'Active'});toast('Profile reopened');await load();completed()}));
     const ro=e.target.closest('[data-reopen]');if(ro)confirmBox('Reopen this match? Both profiles go back to their earlier file status and return to the client list. Payment records are kept.','Reopen match',()=>withBusy(ro,async()=>{await rpc('reopen_match',{p_match:ro.dataset.reopen});toast('Match reopened');await load();completed()}))};
 }
 
